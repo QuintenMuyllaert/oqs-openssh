@@ -164,6 +164,27 @@
               ${pkgs.oqs-sshfs}/bin/oqs-sshfs > $out
           '';
 
+          # The plain sshfs binary has to reach the OQS client too, not just oqs-sshfs.
+          # nixpkgs wraps sshfs-fuse with `--prefix PATH : "''${openssh}/bin"`, so
+          # without rebinding that argument plain sshfs carries a hardcoded PATH entry
+          # to stock openssh. Stock openssh exits 255 reading the ssh_config this module
+          # writes, and sshfs then fails with "read: Connection reset by peer".
+          sshfs-plain-client = pkgs.runCommand "oqs-check-sshfs-plain-client" { } ''
+            fail() { echo "$1" >&2; exit 1; }
+            W=${pkgs.sshfs}/bin/sshfs
+            grep -F "${pkgs.oqs-openssh}/bin" "$W" \
+              || fail "plain sshfs does not put the OQS client on its PATH"
+            # The wrapper hardcodes the PATH entry, so any openssh store path in it that
+            # is not the fork means stock openssh is still shadowing the OQS client.
+            # This reads the wrapper rather than a nix-store query: a runCommand sandbox
+            # has no store database to query.
+            if grep -o '/nix/store/[a-z0-9]*-openssh[^/]*/' "$W" | grep -vF "${pkgs.oqs-openssh}/" | grep .; then
+              echo "stock openssh is still on sshfs' PATH" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
           # A classic ed25519 and rsa host key have to stay in the list, or a client
           # that is not running this fork gets "kex: host key algorithm: (no match)".
           classic-host-keys = pkgs.runCommand "oqs-check-classic-host-keys" { } ''

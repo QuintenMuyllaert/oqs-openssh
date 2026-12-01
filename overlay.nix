@@ -87,9 +87,23 @@ let
     NIX_CFLAGS_COMPILE = (p.NIX_CFLAGS_COMPILE or "") + " -Wno-implicit-function-declaration";
   });
 
-  # sshfs shells out to ssh, so it needs the OQS client explicitly; programs.ssh does
-  # not cover it (sshfs invokes ssh, not the other way round). Plain sshfs is kept,
-  # and oqs-sshfs is added alongside it.
+  # sshfs shells out to ssh, so programs.ssh.package does not reach it: sshfs resolves
+  # `ssh` on a PATH of its own. nixpkgs builds sshfs-fuse with
+  #
+  #     wrapProgram $out/bin/sshfs --prefix PATH : "${openssh}/bin"
+  #
+  # so plain sshfs carries a hardcoded PATH entry to stock openssh. Stock openssh
+  # cannot parse the ssh_config this module writes — it exits 255 with "Bad key types"
+  # and "Unsupported KEX algorithm" — and plain sshfs then fails against this module's
+  # own sshd with "read: Connection reset by peer". Measured on a live system.
+  #
+  # Rebinding sshfs-fuse's openssh argument fixes the plain binary at its source.
+  # pkgs.sshfs is an alias of pkgs.sshfs-fuse, so the override carries through the
+  # alias, and stock openssh leaves the system closure entirely.
+  sshfs-fuse = prev.sshfs-fuse.override { openssh = oqs-openssh; };
+
+  # oqs-sshfs stays as the explicit name: it pins the client with -o ssh_command=
+  # instead of depending on a PATH entry.
   oqs-sshfs = final.symlinkJoin {
     name = "oqs-sshfs";
     paths = [ final.sshfs ];
@@ -111,4 +125,8 @@ in
     oqs-openssh-unwrapped
     oqs-sshfs
     ;
+
+  # Not a new package: the same sshfs-fuse, with its ssh rebound. Exporting it from
+  # the overlay is what replaces pkgs.sshfs system-wide.
+  inherit sshfs-fuse;
 }
