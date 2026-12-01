@@ -1,0 +1,114 @@
+# The oqs-openssh package overlay, as a plain nixpkgs overlay function.
+#
+# Kept separate from modules/package.nix so that `nix build .#oqs-openssh` and a plain
+# `nixpkgs.overlays` entry can both use it without pulling in the NixOS module.
+#
+# Why this shape
+# ============
+#
+# `services.openssh.package` is not just "a package containing a sshd binary". The
+# NixOS module makes three structural demands on it:
+#
+#   1. ${package}/etc/ssh/moduli   — settings.ModuliFile defaults to exactly this
+#   2. ${package}/libexec/sftp-server — used for `Subsystem sftp`
+#   3. ${package} on systemd.sshd's `path`, with sshd + ssh-keygen reachable by name
+#
+# nixpkgs satisfies these by calling openssh's common.nix with etcDir = "/etc/ssh",
+# which makes configure install ssh_config/sshd_config/moduli inside the package. A
+# build that uses installFlags = sysconfdir=$(out)/etc and installTargets =
+# install-files produces a package with no etc/ssh at all, and the generated
+# sshd_config then points ModuliFile at a file that does not exist.
+#
+# So: reuse nixpkgs' own openssh packaging (pkgs.path/.../openssh/common.nix) and feed
+# it the OQS fork as `src`. We inherit the store layout, the ssh-keysign-from-PATH
+# patch, the privsep patch, the LOCALE_ARCHIVE patch, PAM/FIDO support,
+# --with-pid-dir=/run, the install-nokeys target, and the passthru/tests — and they
+# stay in sync with nixpkgs as it evolves.
+#
+# Upstream fork: https://github.com/open-quantum-safe/openssh, branch OQS-v10.
+# The pinned tip (4c308eff) is OpenSSH 10.4p1 + OQS 2026-08. Bump by picking a commit
+# from https://github.com/open-quantum-safe/openssh/commits/OQS-v10, updating rev +
+# sha256, and re-running `nix build`. nixpkgs' current patch list (locale_archive,
+# dont_create_privsep_path, openssh-auth-passwd-include-stdlib) applies to 4c308eff
+# with offsets, so nothing needs vendoring. ssh-keysign is handled by common.nix's
+# buildFlags = [ "SSH_KEYSIGN=ssh-keysign" ], not by a patch.
+final: prev:
+let
+  opensshPkgPath = final.path + /pkgs/tools/networking/openssh;
+
+  oqs-openssh-unwrapped =
+    final.callPackage
+      (
+        import (opensshPkgPath + /common.nix)
+        {
+          pname = "oqs-openssh";
+          # Keep in sync with SSH_RELEASE in the fork's version.h, which is what
+          # `ssh -V` prints: "OpenSSH_10.4-2026-08_p1, Open Quantum Safe 2026-08".
+          version = "10.4-2026-08_p1";
+
+          src = final.fetchFromGitHub {
+            owner = "open-quantum-safe";
+            repo = "openssh";
+            rev = "4c308effc8c92dc4bcbfde10327109457626c043";
+            sha256 = "sha256-vGFKOs0R6BX4DfR+hfUh52ZMgf/sBHeeHsjr/H0RbTA=";
+          };
+
+          extraConfigureFlags = [
+            # liboqs splits out/dev: dev carries the headers + cmake/pkgconfig files
+            # but no liboqs.so, while configure.ac wants to both -I the headers and
+            # link -loqs. Hand it one merged tree.
+            "--with-liboqs-dir=${final.symlinkJoin {
+              name = "liboqs-merged";
+              paths = [
+                final.liboqs
+                final.liboqs.dev
+              ];
+            }}"
+          ];
+
+          extraMeta = {
+            description = "OpenSSH fork with post-quantum crypto (OQS)";
+            homepage = "https://github.com/open-quantum-safe/openssh";
+            license = final.lib.licenses.bsd3;
+            sourceProvenance = [ final.lib.sourceTypes.binaryNativeCode ];
+            platforms = final.lib.platforms.linux;
+          };
+        }
+      )
+      {
+        # The one line that makes services.openssh work: configure installs ssh_config,
+        # sshd_config and moduli under the package's etc/ssh.
+        etcDir = "/etc/ssh";
+      };
+
+  # The fork's own added C code has implicit function declarations; gcc 16 turns those
+  # into hard errors. Relax only that warning.
+  oqs-openssh = oqs-openssh-unwrapped.overrideAttrs (f: p: {
+    NIX_CFLAGS_COMPILE = (p.NIX_CFLAGS_COMPILE or "") + " -Wno-implicit-function-declaration";
+  });
+
+  # sshfs shells out to ssh, so it needs the OQS client explicitly; programs.ssh does
+  # not cover it (sshfs invokes ssh, not the other way round). Plain sshfs is kept,
+  # and oqs-sshfs is added alongside it.
+  oqs-sshfs = final.symlinkJoin {
+    name = "oqs-sshfs";
+    paths = [ final.sshfs ];
+    nativeBuildInputs = [ final.makeWrapper ];
+    postBuild = ''
+      makeWrapper ${final.sshfs}/bin/sshfs $out/bin/oqs-sshfs \
+        --add-flags "-o ssh_command=${oqs-openssh}/bin/ssh"
+    '';
+    meta = {
+      description = "sshfs wired to use the OQS OpenSSH client";
+      homepage = "https://github.com/open-quantum-safe/openssh";
+      license = final.lib.licenses.bsd3;
+    };
+  };
+in
+{
+  inherit
+    oqs-openssh
+    oqs-openssh-unwrapped
+    oqs-sshfs
+    ;
+}
