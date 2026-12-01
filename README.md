@@ -38,7 +38,7 @@ debug1: kex: host key algorithm: ssh-mldsa44-ed25519@openssh.com
 nix flake check
 ```
 
-Five checks, all in `checks`:
+Six checks, all in `checks`:
 
 | check | what it proves |
 | --- | --- |
@@ -47,13 +47,14 @@ Five checks, all in `checks`:
 | `pq-at-the-head` | post-quantum is first in `sshd_config` **and** `ssh_config`, and `ModuliFile`/`Subsystem sftp` resolve inside the package |
 | `classic-host-keys` | an ed25519 and an RSA host key are still there |
 | `sshfs-wrapper` | `oqs-sshfs` passes `-o ssh_command=<oqs-openssh>/bin/ssh` |
+| `sshfs-plain-client` | plain `sshfs` reaches the fork too, and stock openssh is not on its PATH |
 
 Run one: `nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild`.
 
 ## What is in here
 
 ```
-flake.nix            outputs, the check system, five checks
+flake.nix            outputs, the check system, six checks
 overlay.nix          the package overlay — the real work
 modules/default.nix  services.oqs-openssh.*, wires the package into sshd and ssh
 modules/package.nix  overlay only, if you want to configure ssh yourself
@@ -79,7 +80,7 @@ nix run .#oqs-openssh -- -V   # OpenSSH_10.4-2026-08_p1, Open Quantum Safe 2026-
 | `hostKeys` | 25 post-quantum + ed25519 + rsa | written to `services.openssh.hostKeys` |
 | `kexAlgorithms` | 39 post-quantum + 9 classic | written to both config files; `null` leaves them alone |
 | `classicFallback` | `true` | keep OpenSSH's own algorithms available |
-| `sshfs` | `false` | add `oqs-sshfs` to `environment.systemPackages` |
+| `sshfs` | `false` | add `oqs-sshfs` to `environment.systemPackages`. Plain `sshfs` uses the fork too, on any host that enables the module |
 
 `classicFallback = false` replaces OpenSSH's defaults instead of prepending to them. That also drops certificate and security-key algorithms, and a client not running this fork gets `kex: host key algorithm: (no match)`.
 
@@ -93,7 +94,7 @@ Pick a commit from [OQS-v10](https://github.com/open-quantum-safe/openssh/commit
 
 The build inherits nixpkgs' openssh patch list as it is today — `locale_archive.patch`, `dont_create_privsep_path.patch` and `openssh-auth-passwd-include-stdlib.patch` — plus `buildFlags = [ "SSH_KEYSIGN=ssh-keysign" ]`, which is how current nixpkgs resolves ssh-keysign through PATH instead of the older `ssh-keysign-8.5.patch`. All of them apply to `4c308eff`, so nothing is vendored. If a bump breaks one, `nix build .#oqs-openssh` fails in the patch phase and names it.
 
-## The two things that make this non-obvious
+## The three things that make this non-obvious
 
 **`services.openssh.package` has structural requirements.** The module defaults `settings.ModuliFile` to `${package}/etc/ssh/moduli` and points `Subsystem sftp` at `${package}/libexec/sftp-server`. A package built with `installFlags = sysconfdir=$(out)/etc` has no `etc/ssh` at all: `sshd` starts, and every connection fails. `overlay.nix` reuses nixpkgs' own `openssh/common.nix` with `etcDir = "/etc/ssh"`, which is the one line that makes the whole thing work.
 
@@ -106,4 +107,14 @@ The build inherits nixpkgs' openssh patch list as it is today — `locale_archiv
 
 `^` also keeps the certificate and security-key entries OpenSSH ships by default, which a bare list drops.
 
-See `docs/adr/` for the reasoning behind both.
+**Stock OpenSSH on the same host cannot read the `ssh_config` this module writes.** It
+validates algorithm names while parsing and exits 255 rather than skipping the line, so
+any stock ssh on the machine dies before it connects. Wrapping the options in a `Host`
+block does not help: validation happens whether or not the block matches. The overlap
+between the two builds is 20 host key algorithms, all classic — the fork and stock 10.6
+share no post-quantum host key name, and `ssh-mldsa44-ed25519` versus
+`ssh-mldsa44-ed25519@openssh.com` are the same key under names that cannot negotiate.
+Servers stay reachable by stock clients; stock clients running *on* the host do not work.
+`docs/adr/0003` has the measurements and the `sshfs` bug this caused.
+
+See `docs/adr/` for the reasoning behind all three.

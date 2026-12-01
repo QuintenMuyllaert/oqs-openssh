@@ -49,6 +49,26 @@ Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unl
 
 In `overlay.nix`: `rev`, `sha256`, and `version`. `version` must match `SSH_RELEASE` in the fork's `version.h` — that string is what `ssh -V` prints. Then `nix flake check`. nixpkgs' patch list applies to the pinned rev with offsets; if a bump breaks a patch the build fails in the patch phase and names it.
 
+## Stock OpenSSH on the same machine
+
+Stock OpenSSH 10.6p2 cannot parse the `ssh_config` this module writes: it validates
+algorithm names at parse time and exits 255 with `Bad key types` / `Unsupported KEX
+algorithm`. A `Host` block does not save it — validation happens whether or not the
+block matches. `^` is fine; the fork-only names are not. See
+`docs/adr/0003-stock-openssh-cannot-read-the-generated-ssh-config.md`.
+
+The overlap is 20 host key algorithms, all classic, and all 16 of stock's KEX names.
+`ssh-mldsa44-ed25519` (stock) and `ssh-mldsa44-ed25519@openssh.com` (fork) are the same
+key with incompatible wire names, so the two builds cannot negotiate a post-quantum host
+key with each other at all.
+
+Consequence for anything that shells out to `ssh`: it must get the fork. `sshfs` is the
+case that bit — nixpkgs wraps it with `--prefix PATH : "${openssh}/bin"`, a hardcoded
+path to stock openssh, and plain `sshfs` then failed against this module's own sshd with
+`read: Connection reset by peer`. The overlay rebinds `sshfs-fuse`'s `openssh` argument;
+`pkgs.sshfs` is an alias of `pkgs.sshfs-fuse`, so it carries through. Do not drop that
+override thinking `oqs-sshfs` is enough.
+
 ## Algorithm counts
 
 25 post-quantum signature types, 39 post-quantum KEX, 9 classic KEX, 27 host keys (25 post-quantum + ed25519 + RSA). `ssh -Q kex` on the fork reports 51; the 3 left out are `diffie-hellman-group1-sha1`, `diffie-hellman-group14-sha1` and `diffie-hellman-group-exchange-sha1`.
