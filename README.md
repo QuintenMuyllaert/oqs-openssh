@@ -1,0 +1,109 @@
+# oqs-openssh
+
+Post-quantum OpenSSH for NixOS: the [open-quantum-safe fork](https://github.com/open-quantum-safe/openssh) packaged so `services.openssh` and `programs.ssh` work unchanged, plus a module that puts every post-quantum algorithm the fork supports at the head of the proposal list on both sides of a connection.
+
+25 post-quantum signature algorithms, 39 post-quantum key exchanges, all as a NixOS host key.
+
+## Use it now
+
+```nix
+# flake inputs
+inputs.oqs-openssh.url = "github:QuintenMuyllaert/oqs-openssh";
+
+# a host's imports
+imports = [ inputs.oqs-openssh.nixosModules.default ];
+
+services.oqs-openssh.enable = true;
+```
+
+That is the whole thing. `services.openssh.enable`, `services.openssh.package`, `programs.ssh.package`, `services.openssh.hostKeys`, `PubkeyAcceptedAlgorithms`, `HostKeyAlgorithms` and `KexAlgorithms` are all set for you.
+
+Then rebuild and check what a client actually negotiates:
+
+```bash
+sudo nixos-rebuild switch --flake .#yourhost
+ssh -v yourhost true 2>&1 | grep 'kex:'
+```
+
+Expected on a host running this module, from a client also running it:
+
+```
+debug1: kex: algorithm: mlkem768x25519-sha256
+debug1: kex: host key algorithm: ssh-mldsa44-ed25519@openssh.com
+```
+
+## Tests
+
+```bash
+nix flake check
+```
+
+Five checks, all in `checks`:
+
+| check | what it proves |
+| --- | --- |
+| `package-layout` | the package has `etc/ssh/moduli`, `libexec/sftp-server`, `libexec/ssh-keysign`, and its `ssh-keygen` accepts `mldsa44-ed25519` and `ssh-mldsa-87` |
+| `sshd-config` | keygens all 27 host keys the module asks for, then `sshd -t` accepts the generated `sshd_config` |
+| `pq-at-the-head` | post-quantum is first in `sshd_config` **and** `ssh_config`, and `ModuliFile`/`Subsystem sftp` resolve inside the package |
+| `classic-host-keys` | an ed25519 and an RSA host key are still there |
+| `sshfs-wrapper` | `oqs-sshfs` passes `-o ssh_command=<oqs-openssh>/bin/ssh` |
+
+Run one: `nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild`.
+
+## What is in here
+
+```
+flake.nix            outputs, the check system, five checks
+overlay.nix          the package overlay — the real work
+modules/default.nix  services.oqs-openssh.*, wires the package into sshd and ssh
+modules/package.nix  overlay only, if you want to configure ssh yourself
+lib/algorithms.nix   the algorithm inventory, one source of truth
+```
+
+The split matters: `lib/algorithms.nix` is the only place an algorithm name is written. The module derives its lists from it, and the checks read the module's output rather than repeating the names.
+
+## Build the package on its own
+
+```bash
+nix build .#oqs-openssh       # the fork
+nix build .#oqs-sshfs         # sshfs wrapped to use it
+nix run .#oqs-openssh -- -V   # OpenSSH_10.4-2026-08_p1, Open Quantum Safe 2026-08
+```
+
+## Options
+
+| option | default | what it does |
+| --- | --- | --- |
+| `enable` | `false` | turn the module on |
+| `package` | `pkgs.oqs-openssh` | which OpenSSH to use |
+| `hostKeys` | 25 post-quantum + ed25519 + rsa | written to `services.openssh.hostKeys` |
+| `kexAlgorithms` | 39 post-quantum + 9 classic | written to both config files; `null` leaves them alone |
+| `classicFallback` | `true` | keep OpenSSH's own algorithms available |
+| `sshfs` | `false` | add `oqs-sshfs` to `environment.systemPackages` |
+
+`classicFallback = false` replaces OpenSSH's defaults instead of prepending to them. That also drops certificate and security-key algorithms, and a client not running this fork gets `kex: host key algorithm: (no match)`.
+
+## Versions
+
+Built and tested on Nix 2.35.6, nixpkgs rev `e713fda5ec9f` (2026-11-29), pinned in `flake.lock`. The OpenSSH fork is pinned to `4c308eff` on branch `OQS-v10` (OpenSSH 10.4p1 + OQS 2026-08).
+
+## Bumping the fork
+
+Pick a commit from [OQS-v10](https://github.com/open-quantum-safe/openssh/commits/OQS-v10), then in `overlay.nix` update `rev`, `sha256`, and `version`. `version` must match `SSH_RELEASE` in the fork's `version.h`, because that is what `ssh -V` prints.
+
+The build inherits nixpkgs' openssh patch list as it is today — `locale_archive.patch`, `dont_create_privsep_path.patch` and `openssh-auth-passwd-include-stdlib.patch` — plus `buildFlags = [ "SSH_KEYSIGN=ssh-keysign" ]`, which is how current nixpkgs resolves ssh-keysign through PATH instead of the older `ssh-keysign-8.5.patch`. All of them apply to `4c308eff`, so nothing is vendored. If a bump breaks one, `nix build .#oqs-openssh` fails in the patch phase and names it.
+
+## The two things that make this non-obvious
+
+**`services.openssh.package` has structural requirements.** The module defaults `settings.ModuliFile` to `${package}/etc/ssh/moduli` and points `Subsystem sftp` at `${package}/libexec/sftp-server`. A package built with `installFlags = sysconfdir=$(out)/etc` has no `etc/ssh` at all: `sshd` starts, and every connection fails. `overlay.nix` reuses nixpkgs' own `openssh/common.nix` with `etcDir = "/etc/ssh"`, which is the one line that makes the whole thing work.
+
+**`^` and not `+`.** `+` appends to OpenSSH's defaults, `^` puts your list at the head of them. With `+` the classic algorithms stay first, and because OpenSSH picks the first algorithm the *client* proposed that the server also offers, the client wins with `ssh-ed25519`. Measured on a server holding both an ed25519 and an `ssh-mldsa-44` host key:
+
+```
+-o HostKeyAlgorithms=+ssh-mldsa-44   ->  ssh-ed25519
+-o HostKeyAlgorithms=^ssh-mldsa-44   ->  ssh-mldsa-44
+```
+
+`^` also keeps the certificate and security-key entries OpenSSH ships by default, which a bare list drops.
+
+See `docs/adr/` for the reasoning behind both.

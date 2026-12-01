@@ -1,0 +1,58 @@
+# AGENTS.md
+
+## Commands
+
+```bash
+nix flake check                                  # all five checks
+nix build .#default                              # oqs-openssh
+nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild
+nix eval .#packages.x86_64-linux.oqs-openssh.name
+nix flake update                                 # bump nixpkgs, then nix flake check
+```
+
+Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unless `experimental-features` is already in `nix.conf` (it is on the machine this repo is developed on).
+
+`nix flake check` may print `running 0 flake checks` when everything is already in the store. That is not a pass — use `--rebuild` on the check you care about.
+
+## Where the logic is
+
+- `overlay.nix` — the package. This is where a build failure lives.
+- `modules/default.nix` — the NixOS options and how they land in `sshd_config` / `ssh_config`.
+- `lib/algorithms.nix` — every algorithm name in the repo. Nothing else should name one.
+- `flake.nix` — outputs plus the five checks.
+
+## Traps
+
+**`common.nix` is applied twice.** It is a function returning a derivation-maker: `import (… + /common.nix) { pname = …; src = …; } { etcDir = "/etc/ssh"; }`. Dropping the second application loses `etc/ssh/moduli` and `sshd` silently stops serving.
+
+**`etcDir = "/etc/ssh"` is the whole point.** Without it the package has no `etc/`, `services.openssh.settings.ModuliFile` points at a nonexistent path, and nothing in the NixOS output says so. `checks.package-layout` exists for this.
+
+**`ssh-keysign` is in `libexec`, not `bin`.** Current nixpkgs uses `buildFlags = [ "SSH_KEYSIGN=ssh-keysign" ]` rather than the old `ssh-keysign-8.5.patch`. A check that looks for `bin/ssh-keysign` fails and is wrong, not the package.
+
+**`^` not `+`.** `+` appends to OpenSSH's defaults, so classic algorithms stay first and the client negotiates `ssh-ed25519`. `^` puts the list at the head. See `docs/adr/0002-caret-not-plus.md`. Do not "simplify" this to `+`.
+
+**`services.openssh.settings.KexAlgorithms` is typed `null or (list of string)`.** Passing a joined string is a type error. `PubkeyAcceptedAlgorithms` and `HostKeyAlgorithms` are freeform and do take a string.
+
+**`sshd_config` is `source`, `ssh_config` is `text`.** `config.environment.etc."ssh/sshd_config".text` is `null`. Reading `.text` off it and coercing gives `cannot coerce null to a string`.
+
+**`lib.types.nullOr` needs parentheses around the inner type.** `nullOr listOf str` parses as `(nullOr listOf) str` and fails with "attempt to call something which is not a function but a set".
+
+**`nixpkgs.extend` takes one function; `appendOverlays` takes a list.** `pkgs.extend [ overlay ]` fails with "All overlays passed to nixpkgs must be functions".
+
+**`-Wno-implicit-function-declaration` is load-bearing.** gcc 16.2 makes these errors, and the fork's `ssh-oqs.c` and `kexgen.c` additions trip it. Removing the flag breaks the build with `implicit declaration of function 'sshkey_clear_pkey'`.
+
+**`--with-liboqs-dir` needs a merged tree.** `liboqs.dev` has headers but no `liboqs.so`. Point configure at a `symlinkJoin` of `liboqs` and `liboqs.dev`.
+
+**`ssh-keygen -t` names and wire names differ.** `ssh-keygen -t mldsa44-ed25519` works and produces `ssh-mldsa44-ed25519@openssh.com`; `ssh-keygen -t ssh-mldsa44-ed25519` fails with `unknown key type`. The composite `ssh-ecdsa-nistp256-mldsa-44` needs the `ssh-` prefix for both. `lib/algorithms.nix` records both fields per key.
+
+## Bumping the OpenSSH fork
+
+In `overlay.nix`: `rev`, `sha256`, and `version`. `version` must match `SSH_RELEASE` in the fork's `version.h` — that string is what `ssh -V` prints. Then `nix flake check`. nixpkgs' patch list applies to the pinned rev with offsets; if a bump breaks a patch the build fails in the patch phase and names it.
+
+## Algorithm counts
+
+25 post-quantum signature types, 39 post-quantum KEX, 9 classic KEX, 27 host keys (25 post-quantum + ed25519 + RSA). `ssh -Q kex` on the fork reports 51; the 3 left out are `diffie-hellman-group1-sha1`, `diffie-hellman-group14-sha1` and `diffie-hellman-group-exchange-sha1`.
+
+## Not touched
+
+`lib/algorithms.nix` takes `{ }`, not `{ lib }`. It has no dependency on nixpkgs lib on purpose, so it can be read and diffed on its own.
