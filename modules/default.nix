@@ -62,6 +62,35 @@ let
   # not running this fork gets "kex: host key algorithm: (no match)".
   signatureSetting = if cfg.classicFallback then pqHead else pqList;
 
+  # What the *client* file gets when stockCompatibleClient is on: the intersection,
+  # as `^`-prefixed single strings. Both builds parse these (measured with `ssh -G -F`
+  # on stock 10.6p2 and on the fork), which is the point — the file has to survive the
+  # parser of whichever ssh reads it.
+  #
+  # No post-quantum host key name appears here because there is none to put: the fork
+  # and stock 10.6p2 share 20 host key algorithms and all 20 are classic. Key exchange
+  # is the half where the intersection is real, so a client on such a host still gets
+  # mlkem768x25519-sha256.
+  clientSignatureSetting = "^" + lib.concatStringsSep "," cfg.algo.stockCompatibleSignatures;
+
+  clientKexSetting =
+    (map (a: "^" + a) (lib.take 1 cfg.algo.stockCompatibleKex))
+    ++ (lib.drop 1 cfg.algo.stockCompatibleKex);
+
+  clientSignatureOptions =
+    if cfg.stockCompatibleClient then
+      [ clientSignatureSetting ]
+    else
+      [ signatureSetting ];
+
+  clientKexOptions =
+    if cfg.kexAlgorithms == null then
+      null
+    else if cfg.stockCompatibleClient then
+      clientKexSetting
+    else
+      kexSetting;
+
   # services.openssh.settings.KexAlgorithms is typed `null or (list of string)` and
   # the sshd_config generator joins list elements with commas. `^` applies to the
   # whole list, so it goes on the first element. programs.ssh.kexAlgorithms is the
@@ -154,6 +183,30 @@ in
       '';
     };
 
+    stockCompatibleClient = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      example = true;
+      description = ''
+        Write a client `ssh_config` that stock OpenSSH 10.6p2 can parse, so plain
+        `ssh`, `scp`, `sftp`, `git` and `sshfs` keep working on this host without the
+        fork. The server side is untouched: it still offers every post-quantum
+        algorithm and still holds all the post-quantum host keys.
+
+        The default `ssh_config` is fork-only and stock ssh exits 255 reading it —
+        `Bad key types` / `Unsupported KEX algorithm`, at parse time, before it knows
+        which host it is connecting to. See docs/adr/0003.
+
+        What this option buys is the intersection, and only the intersection:
+        `mlkem768x25519-sha256`, `mlkem768nistp256-sha256` and
+        `sntrup761x25519-sha512@openssh.com` for key exchange, classic host keys only.
+        The two builds share no post-quantum host key name, so a client on this host
+        authenticates servers with ed25519/ECDSA/RSA, and a post-quantum *user* key
+        (`ssh-falcon1024`, `ssh-mldsa-87`) is not offered. Key exchange stays
+        post-quantum in both directions.
+      '';
+    };
+
     algo = lib.mkOption {
       type = lib.types.raw;
       internal = true;
@@ -182,11 +235,11 @@ in
 
       # The client's order decides what gets used, so this is the side where the
       # `^` actually buys post-quantum.
-      pubkeyAcceptedKeyTypes = lib.mkDefault [ signatureSetting ];
-      hostKeyAlgorithms = lib.mkDefault [ signatureSetting ];
+      pubkeyAcceptedKeyTypes = lib.mkDefault clientSignatureOptions;
+      hostKeyAlgorithms = lib.mkDefault clientSignatureOptions;
       # programs.ssh emits `KexAlgorithms <joined>` whenever the option is not null,
       # so an empty list would write a line with no value. Pass null through.
-      kexAlgorithms = lib.mkDefault kexSetting;
+      kexAlgorithms = lib.mkDefault clientKexOptions;
     };
 
     environment.systemPackages = lib.mkIf cfg.sshfs [ pkgs.oqs-sshfs ];

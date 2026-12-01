@@ -280,9 +280,43 @@ let
     "rsa-sha2-512"
     "rsa-sha2-256"
   ];
+
+  # The names stock OpenSSH 10.6p2 also accepts, measured with `ssh -Q` on both
+  # builds rather than reasoned out:
+  #
+  #   stock 10.6p2  ->  16 KEX, 22 host key algorithms
+  #   the fork      ->  51 KEX, 46 host key algorithms
+  #
+  # All 16 of stock's KEX names are in the fork, so a stock client never trips on a
+  # KEX name from this list. Host keys are the hard part: the overlap is 20 and all
+  # 20 are classic. Stock's `ssh-mldsa44-ed25519` and the fork's
+  # `ssh-mldsa44-ed25519@openssh.com` are the same composite key under names neither
+  # build will accept from the other, so there is no post-quantum host key a stock
+  # client can be told to expect.
+  #
+  # These three KEX names are the post-quantum part of the intersection: ML-KEM
+  # hybrids shipped upstream, plus NTRU. Used by `stockCompatibleClient` in
+  # modules/default.nix; see docs/adr/0003.
+  stockCompatibleKex = [
+    "mlkem768x25519-sha256"
+    "mlkem768nistp256-sha256"
+    "sntrup761x25519-sha512@openssh.com"
+  ];
+
+  # Empty by measurement, not by assumption: filtering the host key overlap for
+  # mldsa, falcon, mayo, slhdsa or mlkem returns nothing. A stock-compatible client
+  # therefore has to fall back to a classic host key.
+  stockCompatibleSignatures = signatureClassic;
 in
 {
-  inherit signatureKeys signatureClassic kexPostQuantum kexClassic;
+  inherit
+    signatureKeys
+    signatureClassic
+    kexPostQuantum
+    kexClassic
+    stockCompatibleKex
+    stockCompatibleSignatures
+    ;
 
   # Wire names, in preference order: post-quantum first. The module decides the `^`
   # prefix, because `+` and `^` mean different things and only `^` puts these ahead of

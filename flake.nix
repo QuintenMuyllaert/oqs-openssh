@@ -37,6 +37,30 @@
         ];
       };
 
+      # A second system, same module, with the stock-compatible client config on.
+      # It exists so a check can hand the generated ssh_config to stock OpenSSH's
+      # own parser and see whether it survives.
+      stockClientConfig = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [
+          self.nixosModules.default
+          {
+            services.oqs-openssh = {
+              enable = true;
+              stockCompatibleClient = true;
+            };
+            networking.hostName = "oqs-stock-client";
+            system.stateVersion = "24.11";
+            boot.loader.grub.enable = false;
+            boot.kernelParams = [ "console=tty1" ];
+            fileSystems."/" = {
+              device = "/dev/disk/by-label/oqs-stock-client";
+              fsType = "ext4";
+            };
+          }
+        ];
+      };
+
       cfg = checkConfig.config.services.oqs-openssh;
 
       # sshd_config is written with `source` (a built file); ssh_config is written with
@@ -44,6 +68,11 @@
       # remembering: the two files are built by different code paths.
       sshdConfig = checkConfig.config.environment.etc."ssh/sshd_config".source;
       sshConfigText = checkConfig.config.environment.etc."ssh/ssh_config".text;
+
+      # The stock-compatible system's two files: the client one is the point of the
+      # check, the server one is there to prove it did not move.
+      stockClientSshConfigText = stockClientConfig.config.environment.etc."ssh/ssh_config".text;
+      stockClientSshdConfig = stockClientConfig.config.environment.etc."ssh/sshd_config".source;
 
       # "type<TAB>bits<TAB>path" per line, so a check can keygen exactly what the
       # module asks sshd-keygen to keygen.
@@ -73,6 +102,7 @@
       lib.algorithms = import ./lib/algorithms.nix { };
 
       nixosConfigurations.check = checkConfig;
+      nixosConfigurations.stockClient = stockClientConfig;
 
       packages = forAllSystems (
         system: pkgs:
@@ -182,6 +212,84 @@
               echo "stock openssh is still on sshfs' PATH" >&2
               exit 1
             fi
+            touch $out
+          '';
+
+          # stockCompatibleClient: the client ssh_config has to survive stock OpenSSH's
+          # parser, and the server sshd_config has to be unchanged. Both halves are
+          # tested with the real binaries, not with a list of names.
+          #
+          # The last block asserts the opposite too: the default ssh_config must still
+          # be one stock ssh refuses. If that ever stops being true, either the module
+          # lost its post-quantum client list or nixpkgs' openssh gained the fork's
+          # names — either way this record and the check need rewriting.
+          stock-client-config = pkgs.runCommand "oqs-check-stock-client-config" {
+            buildInputs = [ pkgs.openssh pkgs.oqs-openssh ];
+          } ''
+            set -e
+            STOCK=${pkgs.openssh}/bin/ssh
+            FORK=${pkgs.oqs-openssh}/bin/ssh
+            mkdir -p $out
+
+            # The generated files include systemd's ssh_config.d drop-in by absolute
+            # store path. ssh checks the owner of every file it reads, and inside the
+            # build sandbox that store file is owned by neither the build user nor a
+            # uid ssh accepts, so it fails with "Bad owner or permissions" before it
+            # ever looks at an algorithm line. Drop only that Include, and assert it
+            # was in the file we dropped it from.
+            strip_include() {
+              grep -v '^Include ' "$1" > "$2"
+              grep -c '^Include ' "$1" > /dev/null
+            }
+            cp ${pkgs.writeText "stock-client-ssh_config" stockClientSshConfigText} stock_client_full
+            cp ${pkgs.writeText "default-ssh_config" sshConfigText} default_full
+            strip_include stock_client_full ssh_config
+            strip_include default_full default_ssh_config
+            cp stock_client_full $out/ssh_config.generated
+            cp default_full $out/ssh_config.default
+
+            # 1. stock 10.6p2 parses the stock-compatible client file.
+            $STOCK -F ssh_config -o BatchMode=yes -G somehost > $out/stock-G.txt 2> stock.err
+            if grep -E 'Bad|Unsupported|terminating' stock.err; then
+              echo "stock openssh rejected the generated ssh_config" >&2
+              exit 1
+            fi
+            grep '^kexalgorithms mlkem768x25519-sha256,' $out/stock-G.txt
+            grep '^hostkeyalgorithms ssh-ed25519,' $out/stock-G.txt
+
+            # The leak test reads the file, not `ssh -G`. -G resolves the whole
+            # effective config, and stock 10.6p2's own defaults contain
+            # ssh-mldsa44-ed25519 and ~/.ssh/id_mldsa44_ed25519 — its names, not
+            # ours. Grepping -G output for "mldsa" fails on a correct file.
+            if grep -nE 'mldsa|falcon|mayo|slhdsa|@openquantumsafe\.org|@amazon\.com' ssh_config; then
+              echo "a fork-only name leaked into the stock-compatible ssh_config" >&2
+              exit 1
+            fi
+
+            # 2. the fork reads the same file, and still puts post-quantum KEX first.
+            $FORK -F ssh_config -o BatchMode=yes -G somehost > $out/fork-G.txt 2> fork.err
+            if grep -E 'Bad|Unsupported|terminating' fork.err; then
+              echo "the fork rejected its own stock-compatible ssh_config" >&2
+              exit 1
+            fi
+            grep '^kexalgorithms mlkem768x25519-sha256,' $out/fork-G.txt
+
+            # 3. the server side did not move: post-quantum first, 27 host keys.
+            grep '^HostKeyAlgorithms \^ssh-mldsa44-ed25519@openssh.com' ${stockClientSshdConfig}
+            grep '^KexAlgorithms \^mlkem768x25519-sha256' ${stockClientSshdConfig}
+            n=$(grep -c '^HostKey /etc/ssh/ssh_host_' ${stockClientSshdConfig})
+            if [ "$n" -lt 27 ]; then
+              echo "stock-compatible host has only $n host keys" >&2
+              exit 1
+            fi
+            echo "$n" > $out/host-key-count
+
+            # 4. the default client file is still fork-only.
+            if $STOCK -F default_ssh_config -o BatchMode=yes -G somehost > /dev/null 2>refused.err; then
+              echo "stock openssh now parses the fork-only ssh_config — this check is stale" >&2
+              exit 1
+            fi
+            grep -E 'Bad key types|Unsupported KEX algorithm' refused.err > $out/stock-refuses-default.txt
             touch $out
           '';
 
