@@ -3,7 +3,7 @@
 ## Commands
 
 ```bash
-nix flake check                                  # all seven checks
+nix flake check                                  # all eight checks
 nix build .#default                              # oqs-openssh
 nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild
 nix eval .#packages.x86_64-linux.oqs-openssh.name
@@ -19,7 +19,7 @@ Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unl
 - `overlay.nix` — the package. This is where a build failure lives.
 - `modules/default.nix` — the NixOS options and how they land in `sshd_config` / `ssh_config`.
 - `lib/algorithms.nix` — every algorithm name in the repo. Nothing else should name one.
-- `flake.nix` — outputs plus the seven checks, and two NixOS systems the checks read:
+- `flake.nix` — outputs plus the eight checks, and two NixOS systems the checks read:
   `nixosConfigurations.check` (module defaults) and `nixosConfigurations.stockClient`
   (same module, `stockCompatibleClient = true`). Neither is bootable; they exist so the
   checks can read the generated `sshd_config` and `ssh_config`.
@@ -71,6 +71,14 @@ path to stock openssh, and plain `sshfs` then failed against this module's own s
 `read: Connection reset by peer`. The overlay rebinds `sshfs-fuse`'s `openssh` argument;
 `pkgs.sshfs` is an alias of `pkgs.sshfs-fuse`, so it carries through. Do not drop that
 override thinking `oqs-sshfs` is enough.
+
+`gvfs` is the same problem through a different door: nixpkgs hardcodes its ssh at compile time
+(`-DSSH_PROGRAM` in daemon/meson.build), so the string sits inside
+`libexec/.gvfsd-sftp-wrapped` and neither PATH nor programs.ssh.package can reach it. The
+overlay rebinds `gvfs`'s `openssh` argument too. On freedom these two were the only
+stock openssh left in the system closure — `nix why-depends` showed
+system-path -> gvfs -> openssh-10.6p2 and system-path -> kdeconnect -> sshfs -> openssh-10.6p2.
+Both are gone after the rebind.
 
 `services.oqs-openssh.stockCompatibleClient = true` is the escape hatch: it writes a client
 `ssh_config` using only names both builds accept, and leaves the server side alone.

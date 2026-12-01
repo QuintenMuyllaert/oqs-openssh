@@ -101,6 +101,26 @@ let
   # pkgs.sshfs is an alias of pkgs.sshfs-fuse, so the override carries through the
   # alias, and stock openssh leaves the system closure entirely.
   sshfs-fuse = prev.sshfs-fuse.override { openssh = oqs-openssh; };
+  # gvfs's sftp backend shells out to ssh the same way, and nixpkgs hardcodes the
+  # path at compile time rather than on a PATH:
+  #
+  #     patches = [ (replaceVars ./hardcode-ssh-path.patch {
+  #       ssh_program = "${lib.getBin openssh}/bin/ssh";
+  #     }) ];
+  #
+  # which becomes -DSSH_PROGRAM="…/openssh-10.6p2/bin/ssh" in daemon/meson.build. The
+  # string ends up inside libexec/.gvfsd-sftp-wrapped, so no environment variable and
+  # no programs.ssh.package setting can redirect it. On freedom that was the last
+  # stock openssh left in the system closure after the sshfs rebind:
+  #
+  #     nix why-depends /run/current-system …-openssh-10.6p2
+  #     └───…-system-path
+  #         └───…-gvfs-1.62.0
+  #             └───…-openssh-10.6p2
+  #
+  # gvfs takes openssh as a top-level argument on 25.05, 26.05 and unstable, so the
+  # same override works on every channel in this repo.
+  gvfs = prev.gvfs.override { openssh = oqs-openssh; };
 
   # oqs-sshfs stays as the explicit name: it pins the client with -o ssh_command=
   # instead of depending on a PATH entry.
@@ -129,4 +149,8 @@ in
   # Not a new package: the same sshfs-fuse, with its ssh rebound. Exporting it from
   # the overlay is what replaces pkgs.sshfs system-wide.
   inherit sshfs-fuse;
+
+  # Same for gvfs: the same derivation, with its hardcoded ssh_program pointing at
+  # the fork. Exporting it is what keeps stock openssh out of the system closure.
+  inherit gvfs;
 }

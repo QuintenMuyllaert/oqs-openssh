@@ -38,7 +38,7 @@ debug1: kex: host key algorithm: ssh-mldsa44-ed25519@openssh.com
 nix flake check
 ```
 
-Seven checks, all in `checks`:
+Eight checks, all in `checks`:
 
 | check | what it proves |
 | --- | --- |
@@ -48,6 +48,7 @@ Seven checks, all in `checks`:
 | `classic-host-keys` | an ed25519 and an RSA host key are still there |
 | `sshfs-wrapper` | `oqs-sshfs` passes `-o ssh_command=<oqs-openssh>/bin/ssh` |
 | `sshfs-plain-client` | plain `sshfs` reaches the fork too, and stock openssh is not on its PATH |
+| `gvfs-plain-client` | gvfs's sftp backend spawns the fork, not stock openssh — its ssh path is baked in at compile time, so no PATH trick reaches it |
 | `stock-client-config` | with `stockCompatibleClient = true`, stock OpenSSH 10.6p2 parses the generated `ssh_config`, the fork parses it too, the server side still leads with post-quantum and still holds 27 host keys, and the default `ssh_config` is still one stock refuses |
 
 Run one: `nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild`.
@@ -55,7 +56,7 @@ Run one: `nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild`.
 ## What is in here
 
 ```
-flake.nix            outputs, the check system, seven checks
+flake.nix            outputs, the check system, eight checks
 overlay.nix          the package overlay — the real work
 modules/default.nix  services.oqs-openssh.*, wires the package into sshd and ssh
 modules/package.nix  overlay only, if you want to configure ssh yourself

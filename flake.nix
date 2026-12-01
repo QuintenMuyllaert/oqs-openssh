@@ -215,6 +215,24 @@
             touch $out
           '';
 
+          # gvfs hardcodes its ssh at compile time (-DSSH_PROGRAM in daemon/meson.build),
+          # so the string lives inside libexec/.gvfsd-sftp-wrapped and nothing at runtime
+          # can redirect it. Same failure as sshfs: stock ssh reads this module's
+          # ssh_config, exits 255, and gvfs' sftp backend dies.
+          gvfs-plain-client = pkgs.runCommand "oqs-check-gvfs-plain-client" { } ''
+            fail() { echo "$1" >&2; exit 1; }
+            W=${pkgs.gvfs}/libexec/.gvfsd-sftp-wrapped
+            test -x "$W" || fail "no gvfs sftp wrapper"
+            grep -qaF "${pkgs.oqs-openssh}/bin/ssh" "$W" \
+              || fail "gvfs' sftp backend does not spawn the OQS client"
+            if grep -ao '/nix/store/[a-z0-9]*-openssh[^/]*/bin/ssh' "$W" \
+                 | grep -vF "${pkgs.oqs-openssh}/bin/ssh" | grep .; then
+              echo "gvfs still spawns stock openssh" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
           # stockCompatibleClient: the client ssh_config has to survive stock OpenSSH's
           # parser, and the server sshd_config has to be unchanged. Both halves are
           # tested with the real binaries, not with a list of names.
