@@ -111,12 +111,54 @@ the plain binary at its source and removes stock openssh from the system closure
 - A host with `services.oqs-openssh.enable = true` must not depend on stock ssh being
   usable on that host. Anything that shells out to `ssh` gets the fork, or gets nothing.
 - Stock clients connecting *to* such a host are fine. Stock clients running *on* it are
-  not. That asymmetry is the point of this record.
-- A stock-compatible client config would have to stay inside the intersection:
-  `mlkem768x25519-sha256`, `mlkem768nistp256-sha256`, `sntrup761x25519-sha512` for KEX,
-  and no post-quantum host key at all. That is a weaker guarantee than the module exists
-  to give, so it is not the default. `services.oqs-openssh.kexAlgorithms = null` is the
-  escape hatch for a host that needs stock ssh to keep working.
+  not. That asymmetry is the point of this record. Measured against a live host running
+  this module, a stock 10.6p2 client with its own defaults reaches it and negotiates
+  `mlkem768x25519-sha256` + `ssh-ed25519`.
+- A stock-compatible client config has to stay inside the intersection:
+  `mlkem768x25519-sha256`, `mlkem768nistp256-sha256`, `sntrup761x25519-sha512@openssh.com`
+  for KEX, and no post-quantum host key at all. That is a weaker guarantee than the
+  module exists to give, so it is not the default. `services.oqs-openssh.stockCompatibleClient`
+  is the escape hatch, and `checks.stock-client-config` runs the intersection through
+  stock 10.6p2's parser on every `nix flake check`.
+
+## Correction, added 2026-12-01
+
+The original version of this record named `services.oqs-openssh.kexAlgorithms = null` as
+the escape hatch. It is not one, and it never was. With `kexAlgorithms = null` the module
+still writes `PubkeyAcceptedKeyTypes` and `HostKeyAlgorithms`, and those two lines alone
+are enough for stock ssh to exit:
+
+```
+$ ssh -F <ssh_config from kexAlgorithms = null> -G somehost; echo $?
+ssh_config line 9: Bad key types '^ssh-mldsa44-ed25519@openssh.com,ssh-mldsa-44,…'.
+ssh_config line 10: Bad key types '^ssh-mldsa44-ed25519@openssh.com,ssh-mldsa-44,…'.
+ssh_config: terminating, 2 bad configuration options
+255
+```
+
+`Match` blocks do not help either, and they are worth naming because they are the obvious
+next thing to try. Stock validates the value when it parses the line, and a `Match` that
+does not select the current host still gets parsed:
+
+```
+Match originalhost nonexistent.invalid
+    HostKeyAlgorithms ^ssh-mldsa-44
+
+$ ssh -F match2.conf -G host; echo $?
+match2.conf line 2: Bad key types '^ssh-mldsa-44'.
+match2.conf: terminating, 1 bad configuration options
+255
+```
+
+The same file reads fine on the fork (exit 0). So the only way a host can carry both
+binaries is a config file whose names both builds accept, everywhere, unconditionally —
+which is what `stockCompatibleClient` writes.
+
+One more measurement worth keeping: `ssh -G` output is not a safe thing to grep for
+post-quantum names. Stock 10.6p2's own defaults include `ssh-mldsa44-ed25519`,
+`ssh-mldsa44-ed25519-cert` and `~/.ssh/id_mldsa44_ed25519`, so a check that greps `-G`
+output for `mldsa` fails on a correct file. `checks.stock-client-config` greps the
+generated file instead.
 - The fork's own compiled-in defaults contain none of its post-quantum signature
   algorithms: `ssh -G -F /dev/null` on the fork lists 18 host key algorithms, all
   classic. Writing `PubkeyAcceptedAlgorithms` is what makes a `ssh-falcon1024` user key

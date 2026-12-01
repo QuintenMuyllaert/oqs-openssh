@@ -38,7 +38,7 @@ debug1: kex: host key algorithm: ssh-mldsa44-ed25519@openssh.com
 nix flake check
 ```
 
-Six checks, all in `checks`:
+Seven checks, all in `checks`:
 
 | check | what it proves |
 | --- | --- |
@@ -48,13 +48,14 @@ Six checks, all in `checks`:
 | `classic-host-keys` | an ed25519 and an RSA host key are still there |
 | `sshfs-wrapper` | `oqs-sshfs` passes `-o ssh_command=<oqs-openssh>/bin/ssh` |
 | `sshfs-plain-client` | plain `sshfs` reaches the fork too, and stock openssh is not on its PATH |
+| `stock-client-config` | with `stockCompatibleClient = true`, stock OpenSSH 10.6p2 parses the generated `ssh_config`, the fork parses it too, the server side still leads with post-quantum and still holds 27 host keys, and the default `ssh_config` is still one stock refuses |
 
 Run one: `nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild`.
 
 ## What is in here
 
 ```
-flake.nix            outputs, the check system, six checks
+flake.nix            outputs, the check system, seven checks
 overlay.nix          the package overlay — the real work
 modules/default.nix  services.oqs-openssh.*, wires the package into sshd and ssh
 modules/package.nix  overlay only, if you want to configure ssh yourself
@@ -80,6 +81,7 @@ nix run .#oqs-openssh -- -V   # OpenSSH_10.4-2026-08_p1, Open Quantum Safe 2026-
 | `hostKeys` | 25 post-quantum + ed25519 + rsa | written to `services.openssh.hostKeys` |
 | `kexAlgorithms` | 39 post-quantum + 9 classic | written to both config files; `null` leaves them alone |
 | `classicFallback` | `true` | keep OpenSSH's own algorithms available |
+| `stockCompatibleClient` | `false` | write a client `ssh_config` stock OpenSSH 10.6p2 can parse; server side unchanged |
 | `sshfs` | `false` | add `oqs-sshfs` to `environment.systemPackages`. Plain `sshfs` uses the fork too, on any host that enables the module |
 
 `classicFallback = false` replaces OpenSSH's defaults instead of prepending to them. That also drops certificate and security-key algorithms, and a client not running this fork gets `kex: host key algorithm: (no match)`.
@@ -116,5 +118,13 @@ share no post-quantum host key name, and `ssh-mldsa44-ed25519` versus
 `ssh-mldsa44-ed25519@openssh.com` are the same key under names that cannot negotiate.
 Servers stay reachable by stock clients; stock clients running *on* the host do not work.
 `docs/adr/0003` has the measurements and the `sshfs` bug this caused.
+
+If a host has to keep plain `ssh`, `scp`, `sftp` and `git` working without the fork, set
+`services.oqs-openssh.stockCompatibleClient = true`. The client file then holds only names
+both builds accept — `mlkem768x25519-sha256`, `mlkem768nistp256-sha256` and
+`sntrup761x25519-sha512@openssh.com` for key exchange, classic host keys — and the server
+keeps everything. Key exchange stays post-quantum in both directions; a post-quantum *user*
+key is not offered. `kexAlgorithms = null` does not do this: the two signature lines are
+enough for stock ssh to exit 255 on their own.
 
 See `docs/adr/` for the reasoning behind all three.

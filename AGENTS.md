@@ -3,7 +3,7 @@
 ## Commands
 
 ```bash
-nix flake check                                  # all five checks
+nix flake check                                  # all seven checks
 nix build .#default                              # oqs-openssh
 nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild
 nix eval .#packages.x86_64-linux.oqs-openssh.name
@@ -19,7 +19,10 @@ Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unl
 - `overlay.nix` — the package. This is where a build failure lives.
 - `modules/default.nix` — the NixOS options and how they land in `sshd_config` / `ssh_config`.
 - `lib/algorithms.nix` — every algorithm name in the repo. Nothing else should name one.
-- `flake.nix` — outputs plus the five checks.
+- `flake.nix` — outputs plus the seven checks, and two NixOS systems the checks read:
+  `nixosConfigurations.check` (module defaults) and `nixosConfigurations.stockClient`
+  (same module, `stockCompatibleClient = true`). Neither is bootable; they exist so the
+  checks can read the generated `sshd_config` and `ssh_config`.
 
 ## Traps
 
@@ -68,6 +71,22 @@ path to stock openssh, and plain `sshfs` then failed against this module's own s
 `read: Connection reset by peer`. The overlay rebinds `sshfs-fuse`'s `openssh` argument;
 `pkgs.sshfs` is an alias of `pkgs.sshfs-fuse`, so it carries through. Do not drop that
 override thinking `oqs-sshfs` is enough.
+
+`services.oqs-openssh.stockCompatibleClient = true` is the escape hatch: it writes a client
+`ssh_config` using only names both builds accept, and leaves the server side alone.
+`kexAlgorithms = null` is **not** an escape hatch — the two signature lines alone make stock
+ssh exit 255. A `Match` block is not one either: stock validates the value at parse time even
+when the block does not select the host.
+
+**Do not grep `ssh -G` output for post-quantum names.** Stock 10.6p2's own defaults contain
+`ssh-mldsa44-ed25519`, `ssh-mldsa44-ed25519-cert` and `~/.ssh/id_mldsa44_ed25519`. A check
+that greps `-G` for `mldsa` fails on a correct file; `checks.stock-client-config` greps the
+generated file.
+
+**`checks` that run `ssh -F` must strip the `Include` line.** nixpkgs' ssh_config includes
+systemd's drop-in by absolute store path, and ssh checks the owner of every file it reads.
+Inside a build sandbox that file belongs to neither the build user nor a uid ssh accepts, so
+ssh fails with `Bad owner or permissions` before it parses a single algorithm line.
 
 ## Algorithm counts
 
