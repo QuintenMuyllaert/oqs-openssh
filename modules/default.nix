@@ -151,8 +151,14 @@ in
       description = ''
         Written to `services.openssh.hostKeys`: one key per post-quantum signature
         type, plus ed25519 and RSA so clients without this fork can still connect.
-        Generating all 25 post-quantum keys costs 764 ms of ssh-keygen on first boot
-        and about 100 KB in /etc/ssh.
+        Generating all 25 post-quantum keys costs 736 ms of ssh-keygen on first boot
+        and 285 KB in /etc/ssh: 209 KB of private keys, 76 KB of public keys. The
+        private keys are the bulk of it. The five MAYO keys alone are 92 KB of
+        those 209 KB; the largest single one is ssh-rsa3072-mayo2 at 15958 bytes.
+
+        The order is the inventory's: highest NIST security category first, so
+        ssh_host_mldsa_87_key is the first key listed and the first one sshd offers.
+        See docs/adr/0005-security-category-priority-order.md.
 
         Drop the classic keys only if every client is known to run this fork.
       '';

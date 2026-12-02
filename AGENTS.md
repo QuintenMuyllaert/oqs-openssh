@@ -3,7 +3,7 @@
 ## Commands
 
 ```bash
-nix flake check                                  # all eight checks
+nix flake check                                  # all nine checks
 nix build .#default                              # oqs-openssh
 nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild
 nix eval .#packages.x86_64-linux.oqs-openssh.name
@@ -19,7 +19,7 @@ Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unl
 - `overlay.nix` — the package. This is where a build failure lives.
 - `modules/default.nix` — the NixOS options and how they land in `sshd_config` / `ssh_config`.
 - `lib/algorithms.nix` — every algorithm name in the repo. Nothing else should name one.
-- `flake.nix` — outputs plus the eight checks, and two NixOS systems the checks read:
+- `flake.nix` — outputs plus the nine checks, and two NixOS systems the checks read:
   `nixosConfigurations.check` (module defaults) and `nixosConfigurations.stockClient`
   (same module, `stockCompatibleClient = true`). Neither is bootable; they exist so the
   checks can read the generated `sshd_config` and `ssh_config`.
@@ -33,6 +33,8 @@ Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unl
 **`ssh-keysign` is in `libexec`, not `bin`.** Current nixpkgs uses `buildFlags = [ "SSH_KEYSIGN=ssh-keysign" ]` rather than the old `ssh-keysign-8.5.patch`. A check that looks for `bin/ssh-keysign` fails and is wrong, not the package.
 
 **`^` not `+`.** `+` appends to OpenSSH's defaults, so classic algorithms stay first and the client negotiates `ssh-ed25519`. `^` puts the list at the head. See `docs/adr/0002-caret-not-plus.md`. Do not "simplify" this to `+`.
+
+**The algorithm order is a decision, not a list order.** `checks.priority-order` fails the build if a category-2 scheme moves above a category-5 one. Levels are liboqs `claimed_nist_level`. See `docs/adr/0005-security-category-priority-order.md`.
 
 **`services.openssh.settings.KexAlgorithms` is typed `null or (list of string)`.** Passing a joined string is a type error. `PubkeyAcceptedAlgorithms` and `HostKeyAlgorithms` are freeform and do take a string.
 

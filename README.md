@@ -28,9 +28,19 @@ ssh -v yourhost true 2>&1 | grep 'kex:'
 Expected on a host running this module, from a client also running it:
 
 ```
-debug1: kex: algorithm: mlkem768x25519-sha256
-debug1: kex: host key algorithm: ssh-mldsa44-ed25519@openssh.com
+debug1: kex: algorithm: mlkem1024nistp384-sha384
+debug1: kex: host key algorithm: ssh-mldsa-87
 ```
+
+From stock OpenSSH 10.6p2 against the same server:
+
+```
+debug1: kex: algorithm: mlkem768x25519-sha256
+debug1: kex: host key algorithm: ssh-ed25519
+```
+
+Stock 10.6p2 has no post-quantum host key name the fork accepts and no category-5 key
+exchange, so a stock peer lands on the classic host key and on ML-KEM-768.
 
 ## Tests
 
@@ -38,13 +48,14 @@ debug1: kex: host key algorithm: ssh-mldsa44-ed25519@openssh.com
 nix flake check
 ```
 
-Eight checks, all in `checks`:
+Nine checks, all in `checks`:
 
 | check | what it proves |
 | --- | --- |
 | `package-layout` | the package has `etc/ssh/moduli`, `libexec/sftp-server`, `libexec/ssh-keysign`, and its `ssh-keygen` accepts `mldsa44-ed25519` and `ssh-mldsa-87` |
 | `sshd-config` | keygens all 27 host keys the module asks for, then `sshd -t` accepts the generated `sshd_config` |
 | `pq-at-the-head` | post-quantum is first in `sshd_config` **and** `ssh_config`, and `ModuliFile`/`Subsystem sftp` resolve inside the package |
+| `priority-order` | both lists run highest NIST security category first, and every name in the inventory is one the fork implements |
 | `classic-host-keys` | an ed25519 and an RSA host key are still there |
 | `sshfs-wrapper` | `oqs-sshfs` passes `-o ssh_command=<oqs-openssh>/bin/ssh` |
 | `sshfs-plain-client` | plain `sshfs` reaches the fork too, and stock openssh is not on its PATH |
@@ -56,7 +67,7 @@ Run one: `nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild`.
 ## What is in here
 
 ```
-flake.nix            outputs, the check system, eight checks
+flake.nix            outputs, the check system, nine checks
 overlay.nix          the package overlay — the real work
 modules/default.nix  services.oqs-openssh.*, wires the package into sshd and ssh
 modules/package.nix  overlay only, if you want to configure ssh yourself

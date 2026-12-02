@@ -82,6 +82,20 @@
           cfg.hostKeys
       ) + "\n";
 
+      # The same inventory as plain text, for checks.priority-order. Computed here
+      # because the check runs in a build sandbox with no nix to ask.
+      signatureLevelsText = builtins.concatStringsSep " " (
+        map builtins.toString cfg.algo.signatureLevels
+      );
+
+      kexLevelsText = builtins.concatStringsSep " " (
+        map (n: builtins.toString cfg.algo.kexLevel.${n}) cfg.algo.kexPostQuantum
+      );
+
+      algorithmNamesText = builtins.concatStringsSep "\n" (
+        cfg.algo.signatureAlgorithms ++ cfg.algo.kexAlgorithms
+      ) + "\n";
+
       forAllSystems = f: builtins.listToAttrs (
         map
           (system: {
@@ -173,16 +187,21 @@
           # there: `+` appends behind ssh-ed25519, and the client then negotiates
           # ssh-ed25519. Measured on a server holding both an ed25519 and an
           # ssh-mldsa-44 host key.
+          #
+          # Which post-quantum name is at the head is a separate decision: the list
+          # runs highest NIST security category first, so ssh-mldsa-87 and
+          # mlkem1024nistp384-sha384 lead. See
+          # docs/adr/0005-security-category-priority-order.md.
           pq-at-the-head = pkgs.runCommand "oqs-check-pq-head" { } ''
             mkdir -p $out
             cp ${sshdConfig} $out/sshd_config
             cp ${pkgs.writeText "ssh_config" sshConfigText} $out/ssh_config
-            grep '^HostKeyAlgorithms \^ssh-mldsa44-ed25519@openssh.com' $out/sshd_config
-            grep '^PubkeyAcceptedAlgorithms \^ssh-mldsa44-ed25519@openssh.com' $out/sshd_config
-            grep '^KexAlgorithms \^mlkem768x25519-sha256' $out/sshd_config
-            grep '^HostKeyAlgorithms \^ssh-mldsa44-ed25519@openssh.com' $out/ssh_config
-            grep '^PubkeyAcceptedKeyTypes \^ssh-mldsa44-ed25519@openssh.com' $out/ssh_config
-            grep '^KexAlgorithms \^mlkem768x25519-sha256' $out/ssh_config
+            grep '^HostKeyAlgorithms \^ssh-mldsa-87' $out/sshd_config
+            grep '^PubkeyAcceptedAlgorithms \^ssh-mldsa-87' $out/sshd_config
+            grep '^KexAlgorithms \^mlkem1024nistp384-sha384' $out/sshd_config
+            grep '^HostKeyAlgorithms \^ssh-mldsa-87' $out/ssh_config
+            grep '^PubkeyAcceptedKeyTypes \^ssh-mldsa-87' $out/ssh_config
+            grep '^KexAlgorithms \^mlkem1024nistp384-sha384' $out/ssh_config
             # ModuliFile and sftp-server have to resolve inside the package.
             grep "^ModuliFile ${pkgs.oqs-openssh}/etc/ssh/moduli" $out/sshd_config
             grep "^Subsystem sftp ${pkgs.oqs-openssh}/libexec/sftp-server" $out/sshd_config
@@ -293,8 +312,8 @@
             grep '^kexalgorithms mlkem768x25519-sha256,' $out/fork-G.txt
 
             # 3. the server side did not move: post-quantum first, 27 host keys.
-            grep '^HostKeyAlgorithms \^ssh-mldsa44-ed25519@openssh.com' ${stockClientSshdConfig}
-            grep '^KexAlgorithms \^mlkem768x25519-sha256' ${stockClientSshdConfig}
+            grep '^HostKeyAlgorithms \^ssh-mldsa-87' ${stockClientSshdConfig}
+            grep '^KexAlgorithms \^mlkem1024nistp384-sha384' ${stockClientSshdConfig}
             n=$(grep -c '^HostKey /etc/ssh/ssh_host_' ${stockClientSshdConfig})
             if [ "$n" -lt 27 ]; then
               echo "stock-compatible host has only $n host keys" >&2
@@ -308,6 +327,75 @@
               exit 1
             fi
             grep -E 'Bad key types|Unsupported KEX algorithm' refused.err > $out/stock-refuses-default.txt
+            touch $out
+          '';
+
+          # The priority order is a decision, so it gets a check rather than a comment:
+          # both lists run highest NIST security category first. The category numbers
+          # are computed here, in Nix, and handed to the shell as data — a runCommand
+          # sandbox has no nix and no store database to ask.
+          #
+          # Two things are asserted. That the lists are still sorted descending, so a
+          # later edit cannot quietly put a category-2 scheme above a category-5 one.
+          # And that every name the module writes is a name the fork implements: a wire
+          # name sshd does not know becomes a host key it drops without saying so, which
+          # is how the composite key on freedom ended up unused.
+          priority-order = pkgs.runCommand "oqs-check-priority-order" {
+            buildInputs = [ pkgs.oqs-openssh ];
+          } ''
+            set -e
+            mkdir -p $out
+
+            # Signature categories, in proposal order. Must be non-increasing, head 5.
+            prev=99
+            for l in ${signatureLevelsText}; do
+              if [ "$l" -gt "$prev" ]; then
+                echo "signature order breaks: category $l after category $prev" >&2
+                exit 1
+              fi
+              prev=$l
+            done
+            head=$(echo ${signatureLevelsText} | cut -d' ' -f1)
+            if [ "$head" != 5 ]; then
+              echo "signature list heads at category $head, expected 5" >&2
+              exit 1
+            fi
+            echo "${signatureLevelsText}" > $out/signature-levels
+
+            # Key exchange categories, same rule.
+            prev=99
+            for l in ${kexLevelsText}; do
+              if [ "$l" -gt "$prev" ]; then
+                echo "kex order breaks: category $l after category $prev" >&2
+                exit 1
+              fi
+              prev=$l
+            done
+            head=$(echo ${kexLevelsText} | cut -d' ' -f1)
+            if [ "$head" != 5 ]; then
+              echo "kex list heads at category $head, expected 5" >&2
+              exit 1
+            fi
+            echo "${kexLevelsText}" > $out/kex-levels
+
+            # Ground truth against the built fork: every name in the inventory has to be
+            # one the fork implements, as a host key algorithm or a kex algorithm.
+            ssh -Q key > fork-key.txt
+            ssh -Q kex > fork-kex.txt
+            bad=0
+            while read -r name; do
+              [ -n "$name" ] || continue
+              grep -qxF "$name" fork-key.txt && continue
+              grep -qxF "$name" fork-kex.txt && continue
+              echo "the fork does not implement: $name" >&2
+              bad=1
+            done < ${pkgs.writeText "algorithm-names" algorithmNamesText}
+            if [ "$bad" -ne 0 ]; then exit 1; fi
+
+            # The head lines of the generated sshd_config have to start with the
+            # category-5 names, not merely contain them.
+            grep '^HostKeyAlgorithms \^ssh-mldsa-87,' ${sshdConfig}
+            grep '^KexAlgorithms \^mlkem1024nistp384-sha384,' ${sshdConfig}
             touch $out
           '';
 
