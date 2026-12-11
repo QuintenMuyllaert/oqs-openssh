@@ -78,10 +78,7 @@ let
     ++ (lib.drop 1 cfg.algo.stockCompatibleKex);
 
   clientSignatureOptions =
-    if cfg.stockCompatibleClient then
-      [ clientSignatureSetting ]
-    else
-      [ signatureSetting ];
+    if cfg.stockCompatibleClient then [ clientSignatureSetting ] else [ signatureSetting ];
 
   clientKexOptions =
     if cfg.kexAlgorithms == null then
@@ -99,8 +96,7 @@ let
     if cfg.kexAlgorithms == null then
       null
     else
-      (lib.map (a: "^" + a) (lib.take 1 cfg.kexAlgorithms))
-      ++ (lib.drop 1 cfg.kexAlgorithms);
+      (lib.map (a: "^" + a) (lib.take 1 cfg.kexAlgorithms)) ++ (lib.drop 1 cfg.kexAlgorithms);
 
   # Classic algorithms the server must also hold, or a client that is not running this
   # fork gets "kex: host key algorithm: (no match)" and the connection dies before

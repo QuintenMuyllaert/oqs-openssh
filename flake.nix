@@ -76,11 +76,11 @@
 
       # "type<TAB>bits<TAB>path" per line, so a check can keygen exactly what the
       # module asks sshd-keygen to keygen.
-      hostKeysTsvText = builtins.concatStringsSep "\n" (
-        map
-          (k: "${k.type}\t${toString (k.bits or 0)}\t${k.path}")
-          cfg.hostKeys
-      ) + "\n";
+      hostKeysTsvText =
+        builtins.concatStringsSep "\n" (
+          map (k: "${k.type}\t${toString (k.bits or 0)}\t${k.path}") cfg.hostKeys
+        )
+        + "\n";
 
       # The same inventory as plain text, for checks.priority-order. Computed here
       # because the check runs in a build sandbox with no nix to ask.
@@ -92,18 +92,17 @@
         map (n: builtins.toString cfg.algo.kexLevel.${n}) cfg.algo.kexPostQuantum
       );
 
-      algorithmNamesText = builtins.concatStringsSep "\n" (
-        cfg.algo.signatureAlgorithms ++ cfg.algo.kexAlgorithms
-      ) + "\n";
+      algorithmNamesText =
+        builtins.concatStringsSep "\n" (cfg.algo.signatureAlgorithms ++ cfg.algo.kexAlgorithms) + "\n";
 
-      forAllSystems = f: builtins.listToAttrs (
-        map
-          (system: {
+      forAllSystems =
+        f:
+        builtins.listToAttrs (
+          map (system: {
             name = system;
             value = f system (nixpkgs.legacyPackages.${system}.appendOverlays [ self.overlays.default ]);
-          })
-          systems
-      );
+          }) systems
+        );
     in
     {
       overlays.default = import ./overlay.nix;
@@ -119,8 +118,7 @@
       nixosConfigurations.stockClient = stockClientConfig;
 
       packages = forAllSystems (
-        system: pkgs:
-        {
+        system: pkgs: {
           default = pkgs.oqs-openssh;
           oqs-openssh = pkgs.oqs-openssh;
           oqs-sshfs = pkgs.oqs-sshfs;
@@ -128,8 +126,7 @@
       );
 
       checks = forAllSystems (
-        system: pkgs:
-        {
+        system: pkgs: {
           # The bug that makes this package non-trivial: without etcDir = "/etc/ssh"
           # the package has no moduli file, services.openssh.settings.ModuliFile points
           # at a path that does not exist, and sshd starts and then refuses to serve.
@@ -155,33 +152,36 @@
 
           # Every host key the module asks for has to be keygen-able by the fork, and
           # sshd has to accept the sshd_config the module actually generates.
-          sshd-config = pkgs.runCommand "oqs-check-sshd-config" {
-            buildInputs = [ pkgs.oqs-openssh ];
-          } ''
-            set -e
-            mkdir -p $out keys
-            n=0
-            while IFS=$'\t' read -r type bits path; do
-              [ -n "$type" ] || continue
-              name=$(basename "$path")
-              if [ "$bits" != "0" ]; then
-                ssh-keygen -q -t "$type" -b "$bits" -f "keys/$name" -N ""
-              else
-                ssh-keygen -q -t "$type" -f "keys/$name" -N ""
-              fi
-              chmod 600 "keys/$name"
-              n=$((n+1))
-            done < ${pkgs.writeText "host-keys.tsv" hostKeysTsvText}
-            if [ "$n" -lt 27 ]; then
-              echo "expected at least 27 host keys, generated $n" >&2
-              exit 1
-            fi
-            echo "$n" > $out/host-key-count
+          sshd-config =
+            pkgs.runCommand "oqs-check-sshd-config"
+              {
+                buildInputs = [ pkgs.oqs-openssh ];
+              }
+              ''
+                set -e
+                mkdir -p $out keys
+                n=0
+                while IFS=$'\t' read -r type bits path; do
+                  [ -n "$type" ] || continue
+                  name=$(basename "$path")
+                  if [ "$bits" != "0" ]; then
+                    ssh-keygen -q -t "$type" -b "$bits" -f "keys/$name" -N ""
+                  else
+                    ssh-keygen -q -t "$type" -f "keys/$name" -N ""
+                  fi
+                  chmod 600 "keys/$name"
+                  n=$((n+1))
+                done < ${pkgs.writeText "host-keys.tsv" hostKeysTsvText}
+                if [ "$n" -lt 27 ]; then
+                  echo "expected at least 27 host keys, generated $n" >&2
+                  exit 1
+                fi
+                echo "$n" > $out/host-key-count
 
-            sed "s#^HostKey /etc/ssh/#HostKey $PWD/keys/#" ${sshdConfig} > sshd_config
-            sshd -t -f sshd_config
-            sshd -G -f sshd_config > $out/sshd_config.expanded
-          '';
+                sed "s#^HostKey /etc/ssh/#HostKey $PWD/keys/#" ${sshdConfig} > sshd_config
+                sshd -t -f sshd_config
+                sshd -G -f sshd_config > $out/sshd_config.expanded
+              '';
 
           # Post-quantum at the head of both generated files. `^` is what puts it
           # there: `+` appends behind ssh-ed25519, and the client then negotiates
@@ -260,75 +260,81 @@
           # be one stock ssh refuses. If that ever stops being true, either the module
           # lost its post-quantum client list or nixpkgs' openssh gained the fork's
           # names — either way this record and the check need rewriting.
-          stock-client-config = pkgs.runCommand "oqs-check-stock-client-config" {
-            buildInputs = [ pkgs.openssh pkgs.oqs-openssh ];
-          } ''
-            set -e
-            STOCK=${pkgs.openssh}/bin/ssh
-            FORK=${pkgs.oqs-openssh}/bin/ssh
-            mkdir -p $out
+          stock-client-config =
+            pkgs.runCommand "oqs-check-stock-client-config"
+              {
+                buildInputs = [
+                  pkgs.openssh
+                  pkgs.oqs-openssh
+                ];
+              }
+              ''
+                set -e
+                STOCK=${pkgs.openssh}/bin/ssh
+                FORK=${pkgs.oqs-openssh}/bin/ssh
+                mkdir -p $out
 
-            # The generated files include systemd's ssh_config.d drop-in by absolute
-            # store path. ssh checks the owner of every file it reads, and inside the
-            # build sandbox that store file is owned by neither the build user nor a
-            # uid ssh accepts, so it fails with "Bad owner or permissions" before it
-            # ever looks at an algorithm line. Drop only that Include, and assert it
-            # was in the file we dropped it from.
-            strip_include() {
-              grep -v '^Include ' "$1" > "$2"
-              grep -c '^Include ' "$1" > /dev/null
-            }
-            cp ${pkgs.writeText "stock-client-ssh_config" stockClientSshConfigText} stock_client_full
-            cp ${pkgs.writeText "default-ssh_config" sshConfigText} default_full
-            strip_include stock_client_full ssh_config
-            strip_include default_full default_ssh_config
-            cp stock_client_full $out/ssh_config.generated
-            cp default_full $out/ssh_config.default
+                # The generated files include systemd's ssh_config.d drop-in by absolute
+                # store path. ssh checks the owner of every file it reads, and inside the
+                # build sandbox that store file is owned by neither the build user nor a
+                # uid ssh accepts, so it fails with "Bad owner or permissions" before it
+                # ever looks at an algorithm line. Drop only that Include, and assert it
+                # was in the file we dropped it from.
+                strip_include() {
+                  grep -v '^Include ' "$1" > "$2"
+                  grep -c '^Include ' "$1" > /dev/null
+                }
+                cp ${pkgs.writeText "stock-client-ssh_config" stockClientSshConfigText} stock_client_full
+                cp ${pkgs.writeText "default-ssh_config" sshConfigText} default_full
+                strip_include stock_client_full ssh_config
+                strip_include default_full default_ssh_config
+                cp stock_client_full $out/ssh_config.generated
+                cp default_full $out/ssh_config.default
 
-            # 1. stock 10.6p2 parses the stock-compatible client file.
-            $STOCK -F ssh_config -o BatchMode=yes -G somehost > $out/stock-G.txt 2> stock.err
-            if grep -E 'Bad|Unsupported|terminating' stock.err; then
-              echo "stock openssh rejected the generated ssh_config" >&2
-              exit 1
-            fi
-            grep '^kexalgorithms mlkem768x25519-sha256,' $out/stock-G.txt
-            grep '^hostkeyalgorithms ssh-ed25519,' $out/stock-G.txt
+                # 1. stock 10.6p2 parses the stock-compatible client file.
+                $STOCK -F ssh_config -o BatchMode=yes -G somehost > $out/stock-G.txt 2> stock.err
+                if grep -E 'Bad|Unsupported|terminating' stock.err; then
+                  echo "stock openssh rejected the generated ssh_config" >&2
+                  exit 1
+                fi
+                grep '^kexalgorithms mlkem768x25519-sha256,' $out/stock-G.txt
+                grep '^hostkeyalgorithms ssh-ed25519,' $out/stock-G.txt
 
-            # The leak test reads the file, not `ssh -G`. -G resolves the whole
-            # effective config, and stock 10.6p2's own defaults contain
-            # ssh-mldsa44-ed25519 and ~/.ssh/id_mldsa44_ed25519 — its names, not
-            # ours. Grepping -G output for "mldsa" fails on a correct file.
-            if grep -nE 'mldsa|falcon|mayo|slhdsa|@openquantumsafe\.org|@amazon\.com' ssh_config; then
-              echo "a fork-only name leaked into the stock-compatible ssh_config" >&2
-              exit 1
-            fi
+                # The leak test reads the file, not `ssh -G`. -G resolves the whole
+                # effective config, and stock 10.6p2's own defaults contain
+                # ssh-mldsa44-ed25519 and ~/.ssh/id_mldsa44_ed25519 — its names, not
+                # ours. Grepping -G output for "mldsa" fails on a correct file.
+                if grep -nE 'mldsa|falcon|mayo|slhdsa|@openquantumsafe\.org|@amazon\.com' ssh_config; then
+                  echo "a fork-only name leaked into the stock-compatible ssh_config" >&2
+                  exit 1
+                fi
 
-            # 2. the fork reads the same file, and still puts post-quantum KEX first.
-            $FORK -F ssh_config -o BatchMode=yes -G somehost > $out/fork-G.txt 2> fork.err
-            if grep -E 'Bad|Unsupported|terminating' fork.err; then
-              echo "the fork rejected its own stock-compatible ssh_config" >&2
-              exit 1
-            fi
-            grep '^kexalgorithms mlkem768x25519-sha256,' $out/fork-G.txt
+                # 2. the fork reads the same file, and still puts post-quantum KEX first.
+                $FORK -F ssh_config -o BatchMode=yes -G somehost > $out/fork-G.txt 2> fork.err
+                if grep -E 'Bad|Unsupported|terminating' fork.err; then
+                  echo "the fork rejected its own stock-compatible ssh_config" >&2
+                  exit 1
+                fi
+                grep '^kexalgorithms mlkem768x25519-sha256,' $out/fork-G.txt
 
-            # 3. the server side did not move: post-quantum first, 27 host keys.
-            grep '^HostKeyAlgorithms \^ssh-mldsa-87' ${stockClientSshdConfig}
-            grep '^KexAlgorithms \^mlkem1024nistp384-sha384' ${stockClientSshdConfig}
-            n=$(grep -c '^HostKey /etc/ssh/ssh_host_' ${stockClientSshdConfig})
-            if [ "$n" -lt 27 ]; then
-              echo "stock-compatible host has only $n host keys" >&2
-              exit 1
-            fi
-            echo "$n" > $out/host-key-count
+                # 3. the server side did not move: post-quantum first, 27 host keys.
+                grep '^HostKeyAlgorithms \^ssh-mldsa-87' ${stockClientSshdConfig}
+                grep '^KexAlgorithms \^mlkem1024nistp384-sha384' ${stockClientSshdConfig}
+                n=$(grep -c '^HostKey /etc/ssh/ssh_host_' ${stockClientSshdConfig})
+                if [ "$n" -lt 27 ]; then
+                  echo "stock-compatible host has only $n host keys" >&2
+                  exit 1
+                fi
+                echo "$n" > $out/host-key-count
 
-            # 4. the default client file is still fork-only.
-            if $STOCK -F default_ssh_config -o BatchMode=yes -G somehost > /dev/null 2>refused.err; then
-              echo "stock openssh now parses the fork-only ssh_config — this check is stale" >&2
-              exit 1
-            fi
-            grep -E 'Bad key types|Unsupported KEX algorithm' refused.err > $out/stock-refuses-default.txt
-            touch $out
-          '';
+                # 4. the default client file is still fork-only.
+                if $STOCK -F default_ssh_config -o BatchMode=yes -G somehost > /dev/null 2>refused.err; then
+                  echo "stock openssh now parses the fork-only ssh_config — this check is stale" >&2
+                  exit 1
+                fi
+                grep -E 'Bad key types|Unsupported KEX algorithm' refused.err > $out/stock-refuses-default.txt
+                touch $out
+              '';
 
           # The priority order is a decision, so it gets a check rather than a comment:
           # both lists run highest NIST security category first. The category numbers
@@ -340,64 +346,67 @@
           # And that every name the module writes is a name the fork implements: a wire
           # name sshd does not know becomes a host key it drops without saying so, which
           # is how the composite key on freedom ended up unused.
-          priority-order = pkgs.runCommand "oqs-check-priority-order" {
-            buildInputs = [ pkgs.oqs-openssh ];
-          } ''
-            set -e
-            mkdir -p $out
+          priority-order =
+            pkgs.runCommand "oqs-check-priority-order"
+              {
+                buildInputs = [ pkgs.oqs-openssh ];
+              }
+              ''
+                set -e
+                mkdir -p $out
 
-            # Signature categories, in proposal order. Must be non-increasing, head 5.
-            prev=99
-            for l in ${signatureLevelsText}; do
-              if [ "$l" -gt "$prev" ]; then
-                echo "signature order breaks: category $l after category $prev" >&2
-                exit 1
-              fi
-              prev=$l
-            done
-            head=$(echo ${signatureLevelsText} | cut -d' ' -f1)
-            if [ "$head" != 5 ]; then
-              echo "signature list heads at category $head, expected 5" >&2
-              exit 1
-            fi
-            echo "${signatureLevelsText}" > $out/signature-levels
+                # Signature categories, in proposal order. Must be non-increasing, head 5.
+                prev=99
+                for l in ${signatureLevelsText}; do
+                  if [ "$l" -gt "$prev" ]; then
+                    echo "signature order breaks: category $l after category $prev" >&2
+                    exit 1
+                  fi
+                  prev=$l
+                done
+                head=$(echo ${signatureLevelsText} | cut -d' ' -f1)
+                if [ "$head" != 5 ]; then
+                  echo "signature list heads at category $head, expected 5" >&2
+                  exit 1
+                fi
+                echo "${signatureLevelsText}" > $out/signature-levels
 
-            # Key exchange categories, same rule.
-            prev=99
-            for l in ${kexLevelsText}; do
-              if [ "$l" -gt "$prev" ]; then
-                echo "kex order breaks: category $l after category $prev" >&2
-                exit 1
-              fi
-              prev=$l
-            done
-            head=$(echo ${kexLevelsText} | cut -d' ' -f1)
-            if [ "$head" != 5 ]; then
-              echo "kex list heads at category $head, expected 5" >&2
-              exit 1
-            fi
-            echo "${kexLevelsText}" > $out/kex-levels
+                # Key exchange categories, same rule.
+                prev=99
+                for l in ${kexLevelsText}; do
+                  if [ "$l" -gt "$prev" ]; then
+                    echo "kex order breaks: category $l after category $prev" >&2
+                    exit 1
+                  fi
+                  prev=$l
+                done
+                head=$(echo ${kexLevelsText} | cut -d' ' -f1)
+                if [ "$head" != 5 ]; then
+                  echo "kex list heads at category $head, expected 5" >&2
+                  exit 1
+                fi
+                echo "${kexLevelsText}" > $out/kex-levels
 
-            # Ground truth against the built fork: every name in the inventory has to be
-            # one the fork implements, as a host key algorithm or a kex algorithm.
-            ssh -Q key > fork-key.txt
-            ssh -Q kex > fork-kex.txt
-            bad=0
-            while read -r name; do
-              [ -n "$name" ] || continue
-              grep -qxF "$name" fork-key.txt && continue
-              grep -qxF "$name" fork-kex.txt && continue
-              echo "the fork does not implement: $name" >&2
-              bad=1
-            done < ${pkgs.writeText "algorithm-names" algorithmNamesText}
-            if [ "$bad" -ne 0 ]; then exit 1; fi
+                # Ground truth against the built fork: every name in the inventory has to be
+                # one the fork implements, as a host key algorithm or a kex algorithm.
+                ssh -Q key > fork-key.txt
+                ssh -Q kex > fork-kex.txt
+                bad=0
+                while read -r name; do
+                  [ -n "$name" ] || continue
+                  grep -qxF "$name" fork-key.txt && continue
+                  grep -qxF "$name" fork-kex.txt && continue
+                  echo "the fork does not implement: $name" >&2
+                  bad=1
+                done < ${pkgs.writeText "algorithm-names" algorithmNamesText}
+                if [ "$bad" -ne 0 ]; then exit 1; fi
 
-            # The head lines of the generated sshd_config have to start with the
-            # category-5 names, not merely contain them.
-            grep '^HostKeyAlgorithms \^ssh-mldsa-87,' ${sshdConfig}
-            grep '^KexAlgorithms \^mlkem1024nistp384-sha384,' ${sshdConfig}
-            touch $out
-          '';
+                # The head lines of the generated sshd_config have to start with the
+                # category-5 names, not merely contain them.
+                grep '^HostKeyAlgorithms \^ssh-mldsa-87,' ${sshdConfig}
+                grep '^KexAlgorithms \^mlkem1024nistp384-sha384,' ${sshdConfig}
+                touch $out
+              '';
 
           # A classic ed25519 and rsa host key have to stay in the list, or a client
           # that is not running this fork gets "kex: host key algorithm: (no match)".

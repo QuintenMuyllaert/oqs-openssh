@@ -38,43 +38,42 @@ let
 
   oqs-openssh-unwrapped =
     final.callPackage
-      (
-        import (opensshPkgPath + /common.nix)
-        {
-          pname = "oqs-openssh";
-          # Keep in sync with SSH_RELEASE in the fork's version.h, which is what
-          # `ssh -V` prints: "OpenSSH_10.4-2026-08_p1, Open Quantum Safe 2026-08".
-          version = "10.4-2026-08_p1";
+      (import (opensshPkgPath + /common.nix) {
+        pname = "oqs-openssh";
+        # Keep in sync with SSH_RELEASE in the fork's version.h, which is what
+        # `ssh -V` prints: "OpenSSH_10.4-2026-08_p1, Open Quantum Safe 2026-08".
+        version = "10.4-2026-08_p1";
 
-          src = final.fetchFromGitHub {
-            owner = "open-quantum-safe";
-            repo = "openssh";
-            rev = "4c308effc8c92dc4bcbfde10327109457626c043";
-            sha256 = "sha256-vGFKOs0R6BX4DfR+hfUh52ZMgf/sBHeeHsjr/H0RbTA=";
-          };
+        src = final.fetchFromGitHub {
+          owner = "open-quantum-safe";
+          repo = "openssh";
+          rev = "4c308effc8c92dc4bcbfde10327109457626c043";
+          sha256 = "sha256-vGFKOs0R6BX4DfR+hfUh52ZMgf/sBHeeHsjr/H0RbTA=";
+        };
 
-          extraConfigureFlags = [
-            # liboqs splits out/dev: dev carries the headers + cmake/pkgconfig files
-            # but no liboqs.so, while configure.ac wants to both -I the headers and
-            # link -loqs. Hand it one merged tree.
-            "--with-liboqs-dir=${final.symlinkJoin {
+        extraConfigureFlags = [
+          # liboqs splits out/dev: dev carries the headers + cmake/pkgconfig files
+          # but no liboqs.so, while configure.ac wants to both -I the headers and
+          # link -loqs. Hand it one merged tree.
+          "--with-liboqs-dir=${
+            final.symlinkJoin {
               name = "liboqs-merged";
               paths = [
                 final.liboqs
                 final.liboqs.dev
               ];
-            }}"
-          ];
+            }
+          }"
+        ];
 
-          extraMeta = {
-            description = "OpenSSH fork with post-quantum crypto (OQS)";
-            homepage = "https://github.com/open-quantum-safe/openssh";
-            license = final.lib.licenses.bsd3;
-            sourceProvenance = [ final.lib.sourceTypes.binaryNativeCode ];
-            platforms = final.lib.platforms.linux;
-          };
-        }
-      )
+        extraMeta = {
+          description = "OpenSSH fork with post-quantum crypto (OQS)";
+          homepage = "https://github.com/open-quantum-safe/openssh";
+          license = final.lib.licenses.bsd3;
+          sourceProvenance = [ final.lib.sourceTypes.binaryNativeCode ];
+          platforms = final.lib.platforms.linux;
+        };
+      })
       {
         # The one line that makes services.openssh work: configure installs ssh_config,
         # sshd_config and moduli under the package's etc/ssh.
@@ -83,9 +82,11 @@ let
 
   # The fork's own added C code has implicit function declarations; gcc 16 turns those
   # into hard errors. Relax only that warning.
-  oqs-openssh = oqs-openssh-unwrapped.overrideAttrs (f: p: {
-    NIX_CFLAGS_COMPILE = (p.NIX_CFLAGS_COMPILE or "") + " -Wno-implicit-function-declaration";
-  });
+  oqs-openssh = oqs-openssh-unwrapped.overrideAttrs (
+    f: p: {
+      NIX_CFLAGS_COMPILE = (p.NIX_CFLAGS_COMPILE or "") + " -Wno-implicit-function-declaration";
+    }
+  );
 
   # sshfs shells out to ssh, so programs.ssh.package does not reach it: sshfs resolves
   # `ssh` on a PATH of its own. nixpkgs builds sshfs-fuse with

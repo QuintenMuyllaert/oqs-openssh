@@ -490,12 +490,10 @@ in
 
   # services.openssh.hostKeys entries. pathName is snake_case because the wire name
   # for the upstream composite contains `@` and dots, which make a bad filename.
-  hostKeys = map
-    (k: {
-      type = k.keygenType;
-      path = "/etc/ssh/ssh_host_${k.pathName}_key";
-    })
-    signatureKeys;
+  hostKeys = map (k: {
+    type = k.keygenType;
+    path = "/etc/ssh/ssh_host_${k.pathName}_key";
+  }) signatureKeys;
 
   counts = {
     signature = builtins.length signatureKeys;
