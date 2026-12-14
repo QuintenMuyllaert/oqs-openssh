@@ -43,8 +43,8 @@ headroom**: 24 key types.
 
 Measured on both sides. `pure-1` — the shipped set plus one signature, 25 key types,
 last shift 31 — fails the build with duplicate-case errors. The shipped 24 builds.
-Enabling all 221 liboqs signatures gives 513 key types, shifts to 519, 457 of them past
-63, and the build fails with 20+ duplicate-case errors.
+Enabling all 221 liboqs signatures gives 513 key types, fragment shifts 7 to 519, 489 of
+them past 30 and 456 past 63, and the build fails with 20+ duplicate-case errors.
 
 `KT_MAX` collides with the last key type in the shipped fork too (both `1<<30`), which
 is harmless: `KT_MAX` is a limit, not a `case` label. `grep -c 'case KT_MAX'` is 0.
@@ -59,9 +59,15 @@ Three other limits were checked and are not binding at 24 key types:
   no fixed count.
 
 `SSH_MAX_IDENTITY_FILES` is 100 (`ssh.h:22`) and `readconf.c` calls `add_identity_file`
-once per key type. The shipped fork makes 24 calls, so it is not binding at 24; "all"
-makes 513, which reaches `fatal("Too many identity files specified (max 100)")`. The mask
-is the lower ceiling, so the identity limit is never reached.
+once per key type. The shipped fork's fragment makes 24 calls, so it is not binding at 24;
+"all" makes 513. The calls sit in the default block, which runs when
+`num_identity_files == 0`, and there is no file-existence guard, so the 101st call reaches
+`fatal("Too many identity files specified (max 100)")`. That is read from the code: "all"
+does not build, so the fatal is not observed. The `-i` path is measured and is not fatal:
+101 `-i` options on the kex-all binary exits 255 with 101 `Identity file ... not
+accessible` warnings and no fatal, because each `-i` line errors and skips. The mask is the
+lower ceiling, so the identity limit is never reached: 24 key types is 24 fragment calls,
+513 key types is 513.
 
 ## Decision
 
