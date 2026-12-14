@@ -18,6 +18,20 @@ nix develop --command bash -c 'python3 scratch/gen-all.py kex-all > scratch/gene
 composites). It reads the algorithm names, liboqs strings and NIST levels out of
 liboqs' own headers, so the list is data, not typed.
 
+The key-type ceiling, both sides:
+
+```bash
+nix build -f scratch/ceiling.nix --arg yml ./scratch/generate.yml --no-link   # 24 key types, builds
+nix build -f scratch/ceiling.nix --arg yml ./scratch/ceiling-26.yml --no-link # 26, builds
+nix build -f scratch/ceiling.nix --arg yml ./scratch/ceiling-27.yml --no-link # 27, fails
+python3 scratch/ceiling-exact.py 26 > scratch/ceiling-26.yml                  # regenerate a fixture
+python3 scratch/kt-ceiling.py                                                  # predict from the YAML
+```
+
+`ceiling-*.yml` is gitignored — regenerate it before a ceiling build. `nix build
+--arg yml` paths are relative to the `-f` file's root, which is `scratch/`, so pass
+`./scratch/...`. `--rebuild` is not a `nix flake check` flag; it is a `nix build` flag.
+
 Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unless `experimental-features` is already in `nix.conf` (it is on the machine this repo is developed on).
 
 `nix flake check` may print `running 0 flake checks` when everything is already in the store. That is not a pass — use `--rebuild` on the check you care about.

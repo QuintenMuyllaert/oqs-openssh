@@ -87,9 +87,10 @@ nix run .#oqs-openssh -- -V   # OpenSSH_10.4-2026-08_p1, Open Quantum Safe 2026-
 
 `oqs-openssh-kex-all` runs the fork's `oqs-template/generate.py` in `postPatch` from a
 `generate.yml` built out of liboqs' own headers, so the YAML is the source of truth for the
-package. It reports 107 KEX names against the shipped 51 — 56 added, none lost. Key types
-stay at 24, so `ssh -Q key-sig` is 46 in both builds: the signature side is capped by
-`ssh-keyscan.c`'s key-type mask. See `docs/adr/0006-key-type-mask-caps-algorithm-count.md`.
+package. It reports 107 KEX names against the shipped 51 — 56 added, none lost, and all 41
+liboqs 0.16.0 KEMs negotiate end to end. Key types stay at 24, so `ssh -Q key-sig` is 46 in
+both builds: the signature side is capped by `ssh-keyscan.c`'s key-type mask, which allows
+26 key types. See `docs/adr/0006-key-type-mask-caps-algorithm-count.md`.
 
 ## Options
 
