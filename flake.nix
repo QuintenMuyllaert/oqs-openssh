@@ -121,7 +121,27 @@
         system: pkgs: {
           default = pkgs.oqs-openssh;
           oqs-openssh = pkgs.oqs-openssh;
+          oqs-openssh-all = pkgs.oqs-openssh-all;
+          oqs-openssh-kex-all = pkgs.oqs-openssh-kex-all;
           oqs-sshfs = pkgs.oqs-sshfs;
+        }
+      );
+
+      # The fork ships pre-generated C: oqs-template/generate.py is not run by the
+      # build, so changing which algorithms exist means editing generate.yml and
+      # running the generator by hand. It needs jinja2 and pyyaml, which are not in
+      # the package's own build inputs.
+      devShells = forAllSystems (
+        system: pkgs: {
+          default = pkgs.mkShell {
+            packages = [
+              pkgs.git
+              (pkgs.python314.withPackages (ps: [
+                ps.jinja2
+                ps.pyyaml
+              ]))
+            ];
+          };
         }
       );
 

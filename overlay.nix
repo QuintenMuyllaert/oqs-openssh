@@ -88,6 +88,31 @@ let
     }
   );
 
+  # Every algorithm liboqs 0.16.0 ships, enabled. The fork ships pre-generated C —
+  # oqs-template/generate.py is not run by the build — so this swaps in a generated
+  # generate.yml and runs the generator in postPatch. Same packaging as above.
+  oqs-openssh-all = final.callPackage (import ./scratch/all-package.nix) {
+    src = oqs-openssh-unwrapped.src;
+    generateYml = ./scratch/generate-all.yml;
+    pname = "oqs-openssh-all";
+    # The fork's version.h string does not change when algorithms are added, so
+    # `ssh -V` prints the same thing as the shipped package.
+    version = "10.4-2026-08_p1";
+  };
+
+  # Every KEX liboqs 0.16.0 ships, enabled, with the fork's current signature set.
+  # The signature side is capped by ssh-keyscan.c: each key type gets a bit in a
+  # uint64_t mask (`#define KT_X ((uint64_t)1<<N)`), so the number of key types is
+  # bounded by 64. 221 sigs x 4 composites = 514 key types needs shifts past 63,
+  # which is undefined and emits duplicate `case` values — the build fails with
+  # "duplicate case value" in ssh-keyscan.c. This mode keeps key types at 32.
+  oqs-openssh-kex-all = final.callPackage (import ./scratch/all-package.nix) {
+    src = oqs-openssh-unwrapped.src;
+    generateYml = ./scratch/generate-kex-all.yml;
+    pname = "oqs-openssh-kex-all";
+    version = "10.4-2026-08_p1";
+  };
+
   # sshfs shells out to ssh, so programs.ssh.package does not reach it: sshfs resolves
   # `ssh` on a PATH of its own. nixpkgs builds sshfs-fuse with
   #
@@ -143,6 +168,8 @@ in
 {
   inherit
     oqs-openssh
+    oqs-openssh-all
+    oqs-openssh-kex-all
     oqs-openssh-unwrapped
     oqs-sshfs
     ;

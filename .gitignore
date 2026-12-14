@@ -13,3 +13,11 @@ scratch/k1
 # Compiled probes: probe.c is the source, the binary is rebuilt from it.
 scratch/probe
 scratch/probe16
+scratch/keygen-bench
+
+# The unpacked fork source, from the nix store. It is where the generator is run for
+# inspection; `nix build` gets it from fetchFromGitHub, so it is not the source.
+scratch/fork-src/
+
+# Generated generate.yml files. gen-all.py is the source; these are what it emits.
+scratch/generate-pure*.yml
