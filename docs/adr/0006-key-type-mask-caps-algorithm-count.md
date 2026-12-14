@@ -89,12 +89,21 @@ runtime. The generator prunes them; HQC is `hqc_1/3/5` in 0.16.0, `dilithium_2/3
 
 `nix build .#oqs-openssh-kex-all` gives 107 KEX names against the shipped 51, a strict
 superset: 56 names added, none lost. HQC, Classic McEliece, NTRU-HPS/HRSS and eFrodoKEM
-are all present. HQC-5 negotiates end to end:
+are all present.
 
-```
-debug1: kex: algorithm: hqc-5-sha512
-debug1: kex: host key algorithm: ssh-mldsa-87
-```
+Not just listed — negotiated. `scratch/measure-kex-sweep.sh` runs 95 wire names covering
+all 41 liboqs 0.16.0 KEMs against one sshd, one algorithm per run, median of 3. Every row
+negotiated the name it was asked for: 0 mismatches, 0 host-key mismatches, 0 server
+restarts. Timings 114 to 378 ms, the slow end Classic-McEliece-8192128. The name list is
+built by matching liboqs' own strings against `ssh -Q kex` with dashes stripped, so
+ML-KEM-768 finds `mlkem768x25519-sha256` and Kyber512 finds `kyber-512-sha512`; 41 of 41
+KEMs have at least one wire name. `scratch/kex-sweep-all.tsv` is the table.
+
+The module's own config works on the kex-all build: all 27 host keys keygen, `sshd -t`
+accepts the generated `sshd_config`, and the module's first KEX and first host key
+negotiate — `mlkem1024nistp384-sha384` / `ssh-mldsa-87`. The module's 48 KEX names and 43
+host key algorithms are all present in the kex-all binary, 0 missing.
+`scratch/measure-module-config.sh` is the test.
 
 The signature side cannot be widened past 24 key types without patching `ssh-keyscan.c`.
 Options, in increasing cost: widen `c_keytype` to `int64_t`, make the mask a bit array,
