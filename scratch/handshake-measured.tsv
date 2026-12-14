@@ -1,0 +1,26 @@
+keygenType	wireName	pub_bytes	sig_bytes	keygen_ms	negotiated_kex	negotiated_hostkey	handshake_ms
+ssh-mldsa-87	ssh-mldsa-87	2612	7299	7	mlkem768x25519-sha256	ssh-mldsa-87	113
+ssh-slhdsapuresha2256f	ssh-slhdsapuresha2256f	94	50020	10	mlkem768x25519-sha256	ssh-slhdsapuresha2256f	148
+ssh-falcon1024	ssh-falcon1024	1815	3150	26	mlkem768x25519-sha256	ssh-falcon1024	112
+ssh-mayo5	ssh-mayo5	5571	6592	7	mlkem768x25519-sha256	ssh-mayo5	114
+ssh-ecdsa-nistp521-mldsa-87	ssh-ecdsa-nistp521-mldsa-87	2776	7646	8	mlkem768x25519-sha256	ssh-ecdsa-nistp521-mldsa-87	115
+ssh-ecdsa-nistp521-slhdsapuresha2256f	ssh-ecdsa-nistp521-slhdsapuresha2256f	258	50376	10	mlkem768x25519-sha256	ssh-ecdsa-nistp521-slhdsapuresha2256f	150
+ssh-ecdsa-nistp521-falcon1024	ssh-ecdsa-nistp521-falcon1024	1979	3502	26	mlkem768x25519-sha256	ssh-ecdsa-nistp521-falcon1024	114
+ssh-ecdsa-nistp521-mayo5	ssh-ecdsa-nistp521-mayo5	5735	6936	8	mlkem768x25519-sha256	ssh-ecdsa-nistp521-mayo5	118
+ssh-mldsa-65	ssh-mldsa-65	1972	5341	8	mlkem768x25519-sha256	ssh-mldsa-65	112
+ssh-mayo3	ssh-mayo3	3003	3741	8	mlkem768x25519-sha256	ssh-mayo3	115
+ssh-ecdsa-nistp384-mldsa-65	ssh-ecdsa-nistp384-mldsa-65	2100	5618	7	mlkem768x25519-sha256	ssh-ecdsa-nistp384-mldsa-65	115
+ssh-ecdsa-nistp384-mayo3	ssh-ecdsa-nistp384-mayo3	3131	4013	8	mlkem768x25519-sha256	ssh-ecdsa-nistp384-mayo3	116
+ssh-mldsa-44	ssh-mldsa-44	1332	3812	6	mlkem768x25519-sha256	ssh-mldsa-44	113
+mldsa44-ed25519	ssh-mldsa44-ed25519@openssh.com	1383	3946	7	mlkem768x25519-sha256	ssh-mldsa44-ed25519@openssh.com	113
+ssh-ecdsa-nistp256-mldsa-44	ssh-ecdsa-nistp256-mldsa-44	1428	4025	7	mlkem768x25519-sha256	ssh-ecdsa-nistp256-mldsa-44	115
+ssh-rsa3072-mldsa-44	ssh-rsa3072-mldsa-44	1736	4623	225	mlkem768x25519-sha256	ssh-rsa3072-mldsa-44	117
+ssh-slhdsapuresha2128f	ssh-slhdsapuresha2128f	62	17220	8	mlkem768x25519-sha256	ssh-slhdsapuresha2128f	137
+ssh-falcon512	ssh-falcon512	918	1635	13	mlkem768x25519-sha256	ssh-falcon512	112
+ssh-mayo2	ssh-mayo2	4929	5172	7	mlkem768x25519-sha256	ssh-mayo2	114
+ssh-ecdsa-nistp256-slhdsapuresha2128f	ssh-ecdsa-nistp256-slhdsapuresha2128f	158	17441	8	mlkem768x25519-sha256	ssh-ecdsa-nistp256-slhdsapuresha2128f	137
+ssh-rsa3072-slhdsapuresha2128f	ssh-rsa3072-slhdsapuresha2128f	466	18031	222	mlkem768x25519-sha256	ssh-rsa3072-slhdsapuresha2128f	140
+ssh-ecdsa-nistp256-falcon512	ssh-ecdsa-nistp256-falcon512	1014	1850	13	mlkem768x25519-sha256	ssh-ecdsa-nistp256-falcon512	114
+ssh-rsa3072-falcon512	ssh-rsa3072-falcon512	1322	2445	179	mlkem768x25519-sha256	ssh-rsa3072-falcon512	117
+ssh-ecdsa-nistp256-mayo2	ssh-ecdsa-nistp256-mayo2	5025	5380	8	mlkem768x25519-sha256	ssh-ecdsa-nistp256-mayo2	113
+ssh-rsa3072-mayo2	ssh-rsa3072-mayo2	5333	5983	88	mlkem768x25519-sha256	ssh-rsa3072-mayo2	116

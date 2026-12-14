@@ -1,0 +1,2 @@
+bike-l5-sha512
+ecdh-nistp521-bike-l5r4-sha512@openquantumsafe.org

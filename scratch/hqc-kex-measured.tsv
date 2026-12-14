@@ -1,0 +1,8 @@
+kex_name	negotiated	handshake_ms
+hqc-1-sha256	hqc-1-sha256	115
+x25519-hqc-1-sha256@openquantumsafe.org	x25519-hqc-1-sha256@openquantumsafe.org	118
+hqc-3-sha384	hqc-3-sha384	128
+hqc-5-sha512	hqc-5-sha512	152
+ecdh-nistp256-hqc-1-sha256@openquantumsafe.org	ecdh-nistp256-hqc-1-sha256@openquantumsafe.org	114
+ecdh-nistp384-hqc-3-sha384@openquantumsafe.org	ecdh-nistp384-hqc-3-sha384@openquantumsafe.org	128
+ecdh-nistp521-hqc-5-sha512@openquantumsafe.org	ecdh-nistp521-hqc-5-sha512@openquantumsafe.org	152

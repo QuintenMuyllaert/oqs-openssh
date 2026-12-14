@@ -1,0 +1,8 @@
+alg	kem_pub	kem_ct	classical_pt	client_blob	server_blob	xchange_bytes
+hqc-1-sha256	2241	4433	0	2241	4433	6674
+x25519-hqc-1-sha256@openquantumsafe.org	2241	4433	32	2273	4465	6738
+ecdh-nistp256-hqc-1-sha256@openquantumsafe.org	2241	4433	65	2306	4498	6804
+hqc-3-sha384	4514	8978	0	4514	8978	13492
+ecdh-nistp384-hqc-3-sha384@openquantumsafe.org	4514	8978	97	4611	9075	13686
+hqc-5-sha512	7237	14421	0	7237	14421	21658
+ecdh-nistp521-hqc-5-sha512@openquantumsafe.org	7237	14421	133	7370	14554	21924

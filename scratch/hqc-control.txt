@@ -1,0 +1,6 @@
+mlkem768x25519-sha256
+bike-l5-sha512
+frodokem-1344-aes-sha512
+hqc-5-sha512
+mlkem1024-sha384
+hqc-5-sha512

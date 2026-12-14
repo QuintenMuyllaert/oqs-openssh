@@ -1,0 +1,5 @@
+client	kex	host_key
+fork	mlkem1024nistp384-sha384	ssh-mldsa-87
+stock	mlkem768x25519-sha256	ssh-ed25519
+stock+composite	mlkem768x25519-sha256	ssh-ed25519
+stock+system_config	exit=255	/etc/ssh/ssh_config line 10: Bad key types '^ssh-mldsa-87,ss

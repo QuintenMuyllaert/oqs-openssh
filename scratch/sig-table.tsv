@@ -1,0 +1,26 @@
+keygenType	wireName	family	level	standard	pub_bytes	sig_bytes	priv_bytes	keygen_ms	handshake_ms	in_fork	in_stock
+ssh-mldsa-87	ssh-mldsa-87	ML-DSA-87	5	FIPS 204	2612	7299	13869	7	113	yes	no
+ssh-slhdsapuresha2256f	ssh-slhdsapuresha2256f	SLH-DSA-SHA2-256f	5	FIPS 205	94	50020	610	10	148	yes	no
+ssh-falcon1024	ssh-falcon1024	Falcon-1024	5	FN-DSA (FIPS 206 candidate)	1815	3150	8205	26	112	yes	no
+ssh-mayo5	ssh-mayo5	MAYO-5	5	NIST round 3 candidate	5571	6592	15309	7	114	yes	no
+ssh-ecdsa-nistp521-mldsa-87	ssh-ecdsa-nistp521-mldsa-87	ECDSA P-521 + ML-DSA-87	5	FIPS 204	2776	7646	14404	8	115	yes	no
+ssh-ecdsa-nistp521-slhdsapuresha2256f	ssh-ecdsa-nistp521-slhdsapuresha2256f	ECDSA P-521 + SLH-DSA-SHA2-256f	5	FIPS 205	258	50376	1146	10	150	yes	no
+ssh-ecdsa-nistp521-falcon1024	ssh-ecdsa-nistp521-falcon1024	ECDSA P-521 + Falcon-1024	5	FN-DSA (FIPS 206 candidate)	1979	3502	8753	26	114	yes	no
+ssh-ecdsa-nistp521-mayo5	ssh-ecdsa-nistp521-mayo5	ECDSA P-521 + MAYO-5	5	NIST round 3 candidate	5735	6936	15845	8	118	yes	no
+ssh-mldsa-65	ssh-mldsa-65	ML-DSA-65	3	FIPS 204	1972	5341	10972	8	112	yes	no
+ssh-mayo3	ssh-mayo3	MAYO-3	3	NIST round 3 candidate	3003	3741	8351	8	115	yes	no
+ssh-ecdsa-nistp384-mldsa-65	ssh-ecdsa-nistp384-mldsa-65	ECDSA P-384 + ML-DSA-65	3	FIPS 204	2100	5618	11382	7	115	yes	no
+ssh-ecdsa-nistp384-mayo3	ssh-ecdsa-nistp384-mayo3	ECDSA P-384 + MAYO-3	3	NIST round 3 candidate	3131	4013	8761	8	116	yes	no
+ssh-mldsa-44	ssh-mldsa-44	ML-DSA-44	2	FIPS 204	1332	3812	7248	6	113	yes	no
+mldsa44-ed25519	ssh-mldsa44-ed25519@openssh.com	ML-DSA-44 + Ed25519	2	FIPS 204	1383	3946	4006	7	113	yes	no
+ssh-ecdsa-nistp256-mldsa-44	ssh-ecdsa-nistp256-mldsa-44	ECDSA P-256 + ML-DSA-44	2	FIPS 204	1428	4025	7552	7	115	yes	no
+ssh-rsa3072-mldsa-44	ssh-rsa3072-mldsa-44	RSA-3072 + ML-DSA-44	2	FIPS 204	1736	4623	9666	225	117	yes	no
+ssh-slhdsapuresha2128f	ssh-slhdsapuresha2128f	SLH-DSA-SHA2-128f	1	FIPS 205	62	17220	436	8	137	yes	no
+ssh-falcon512	ssh-falcon512	Falcon-512	1	FN-DSA (FIPS 206 candidate)	918	1635	4395	13	112	yes	no
+ssh-mayo2	ssh-mayo2	MAYO-2	1	NIST round 3 candidate	4929	5172	13540	7	114	yes	no
+ssh-ecdsa-nistp256-slhdsapuresha2128f	ssh-ecdsa-nistp256-slhdsapuresha2128f	ECDSA P-256 + SLH-DSA-SHA2-128f	1	FIPS 205	158	17441	748	8	137	yes	no
+ssh-rsa3072-slhdsapuresha2128f	ssh-rsa3072-slhdsapuresha2128f	RSA-3072 + SLH-DSA-SHA2-128f	1	FIPS 205	466	18031	2854	222	140	yes	no
+ssh-ecdsa-nistp256-falcon512	ssh-ecdsa-nistp256-falcon512	ECDSA P-256 + Falcon-512	1	FN-DSA (FIPS 206 candidate)	1014	1850	4708	13	114	yes	no
+ssh-rsa3072-falcon512	ssh-rsa3072-falcon512	RSA-3072 + Falcon-512	1	FN-DSA (FIPS 206 candidate)	1322	2445	6813	179	117	yes	no
+ssh-ecdsa-nistp256-mayo2	ssh-ecdsa-nistp256-mayo2	ECDSA P-256 + MAYO-2	1	NIST round 3 candidate	5025	5380	13857	8	113	yes	no
+ssh-rsa3072-mayo2	ssh-rsa3072-mayo2	RSA-3072 + MAYO-2	1	NIST round 3 candidate	5333	5983	15958	88	116	yes	no

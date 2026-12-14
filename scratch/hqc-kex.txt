@@ -1,0 +1,7 @@
+hqc-1-sha256
+x25519-hqc-1-sha256@openquantumsafe.org
+hqc-3-sha384
+hqc-5-sha512
+ecdh-nistp256-hqc-1-sha256@openquantumsafe.org
+ecdh-nistp384-hqc-3-sha384@openquantumsafe.org
+ecdh-nistp521-hqc-5-sha512@openquantumsafe.org
