@@ -1,0 +1,22 @@
+curve25519-sha256	curve25519-sha256	153
+sntrup761x25519-sha512@openssh.com	sntrup761x25519-sha512@openssh.com	150
+mlkem768x25519-sha256	mlkem768x25519-sha256	151
+mlkem1024nistp384-sha384	mlkem1024nistp384-sha384	150
+mlkem512-sha256	mlkem512-sha256	147
+mlkem1024-sha384	mlkem1024-sha384	148
+hqc-1-sha256	hqc-1-sha256	154
+hqc-3-sha384	hqc-3-sha384	167
+hqc-5-sha512	hqc-5-sha512	190
+x25519-hqc-1-sha256@openquantumsafe.org	x25519-hqc-1-sha256@openquantumsafe.org	157
+classic-mceliece-348864-sha256	classic-mceliece-348864-sha256	142
+classic-mceliece-460896-sha384	classic-mceliece-460896-sha384	209
+classic-mceliece-6688128-sha512	classic-mceliece-6688128-sha512	265
+classic-mceliece-8192128-sha512	classic-mceliece-8192128-sha512	322
+x25519-classic-mceliece-348864-sha256@openquantumsafe.org	x25519-classic-mceliece-348864-sha256@openquantumsafe.org	146
+frodokem-640-aes-sha256	frodokem-640-aes-sha256	146
+frodokem-1344-aes-sha512	frodokem-1344-aes-sha512	150
+efrodokem-640-aes-sha256	efrodokem-640-aes-sha256	149
+ntru-hps-2048-509-sha256	ntru-hps-2048-509-sha256	147
+ntru-hrss-1373-sha512	ntru-hrss-1373-sha512	147
+bike-l1-sha512	bike-l1-sha512	147
+bike-l5-sha512	bike-l5-sha512	152
