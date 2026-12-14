@@ -5,10 +5,18 @@
 ```bash
 nix flake check                                  # all nine checks
 nix build .#default                              # oqs-openssh
+nix build .#oqs-openssh-kex-all                  # every liboqs 0.16.0 KEM enabled
 nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild
 nix eval .#packages.x86_64-linux.oqs-openssh.name
 nix flake update                                 # bump nixpkgs, then nix flake check
+nix develop --command bash -c 'python3 scratch/gen-all.py kex-all > scratch/generate-kex-all.yml'
 ```
+
+`scratch/gen-all.py` takes a mode: `kex-all` (all 41 KEMs, the fork's signatures),
+`all` (all 41 KEMs and all 221 signatures — fails the build, see the ceiling trap),
+`pure-N` (first N liboqs signatures, no composites) and `sig-N` (first N, with
+composites). It reads the algorithm names, liboqs strings and NIST levels out of
+liboqs' own headers, so the list is data, not typed.
 
 Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unless `experimental-features` is already in `nix.conf` (it is on the machine this repo is developed on).
 
@@ -132,9 +140,49 @@ fork's generated code spells the macro from `name:` in `generate.yml`, so the fo
 **Backgrounding with `&` in a one-liner loses your variables.** `A=… && cmd &` ends the
 shell at `&`; the next line sees `$A` as empty. Write a script.
 
+**Inside `overlay.nix` the package set is `final`, not `pkgs`.** The overlay is
+`final: prev:`. Writing `pkgs.callPackage` in it fails with `undefined variable 'pkgs'`,
+and the error surfaces as "All overlays passed to nixpkgs must be functions", which points
+at the wrong thing.
+
+**`--rebuild` is a `nix build` flag, not a `nix flake check` flag.** `nix flake check
+--rebuild` fails with `unrecognised flag '--rebuild'`. Rebuild one check with
+`nix build .#checks.x86_64-linux.<name> --rebuild --no-link`.
+
+**`--print-out-paths` lists every output, and the man page comes first.** Piping it to
+`head -1` gives you the `-man` directory, and `$P/bin/ssh` does not exist. Filter out the
+`-man` and `-dev` outputs before using the path.
+
+**PerSourcePenalties kills a measurement loop.** sshd records a penalty against the source
+when a connection disconnects unauthenticated, and after a few it refuses with
+`kex_exchange_identification: banner line 0: Not allowed at this time`. A timing loop then
+measures a connection refused in ~15 ms instead of a handshake, and the negotiated
+algorithm line never appears. Put `PerSourcePenalties no` in the test `sshd_config`.
+`scratch/measure-kex-time.sh` has it.
+
+**The key-type ceiling is 24, not 64.** `ssh-keyscan.c` switches on `int c_keytype` and
+each key type gets `((uint64_t)1<<N)`, N starting at 6 and counting composites. The last
+shift that fits is 30, so 24 key types. The shipped fork is exactly at it. Adding one
+signature gives 25 key types, shift 31, and the build fails with `duplicate case value`
+plus `overflow in conversion from 'long unsigned int' to 'int'`. All 221 liboqs signatures
+give 513 key types. See `docs/adr/0006-key-type-mask-caps-algorithm-count.md` and
+`scratch/ceiling-pure31.nix`, which is the failing side.
+
+**`ssh -Q kex` counts more names than `generate.yml` has blocks.** The kex-all binary
+reports 107; the generated file has 41 KEM blocks and 92 names. The extra 16 are the
+classic names OpenSSH hardcodes, which are stock's own list. A check that counts
+`generate.yml` blocks and expects `ssh -Q kex` to agree is wrong.
+
+**`nix develop --command bash -c 'cd …'` starts at the workspace root.** A `cd` written
+relative to a subdirectory fails, and if the generator was meant to run after it, the file
+you read afterwards is the stale one. `cd scratch/fork-src` from inside `scratch/` gives
+`No such file or directory` and the generator never ran.
+
 ## Algorithm counts
 
 25 post-quantum signature types, 39 post-quantum KEX, 9 classic KEX, 27 host keys (25 post-quantum + ed25519 + RSA). `ssh -Q kex` on the fork reports 51; the 3 left out are `diffie-hellman-group1-sha1`, `diffie-hellman-group14-sha1` and `diffie-hellman-group-exchange-sha1`.
+
+`oqs-openssh-kex-all` enables all 41 liboqs 0.16.0 KEMs: `ssh -Q kex` reports 107, a strict superset of the shipped 51 (56 added, none lost). HQC, Classic McEliece, NTRU-HPS/HRSS and eFrodoKEM are all present. Key types stay at 24, so `ssh -Q key-sig` is 46 in both builds — the signature side is capped by the mask.
 
 ## Not touched
 
