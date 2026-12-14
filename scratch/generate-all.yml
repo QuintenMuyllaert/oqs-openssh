@@ -149,43 +149,6 @@ kexs:
         openssl_nid: 'NID_secp521r1'
         pretty_name: 'ecdh-nistp521-bike-l5r4-sha512@openquantumsafe.org'
   -
-    family: 'HQC'
-    name: 'hqc_128'
-    enable: false
-    hash: 'sha256'
-    pretty_name: 'hqc-128-sha256'
-    mix_with:
-      -
-        name: 'nistp256'
-        openssl_nid: 'NID_X9_62_prime256v1'
-        pretty_name: 'ecdh-nistp256-hqc-128r3-sha256@openquantumsafe.org'
-      -
-        name: 'x25519'
-        x25519: true
-        pretty_name: 'x25519-hqc-128r3-sha256@openquantumsafe.org'
-  -
-    family: 'HQC'
-    name: 'hqc_192'
-    enable: false
-    hash: 'sha384'
-    pretty_name: 'hqc-192-sha384'
-    mix_with:
-      -
-        name: 'nistp384'
-        openssl_nid: 'NID_secp384r1'
-        pretty_name: 'ecdh-nistp384-hqc-192r3-sha384@openquantumsafe.org'
-  -
-    family: 'HQC'
-    name: 'hqc_256'
-    enable: false
-    hash: 'sha512'
-    pretty_name: 'hqc-256-sha512'
-    mix_with:
-      -
-        name: 'nistp521'
-        openssl_nid: 'NID_secp521r1'
-        pretty_name: 'ecdh-nistp521-hqc-256r3-sha512@openquantumsafe.org'
-  -
     family: 'ML-KEM'
     name: 'ml_kem_512'
     enable: true
@@ -571,33 +534,6 @@ sigs:
         name: 'ecdsa_nistp521'
         openssl_nid: 'NID_secp521r1'
   -
-    family: 'Dilithium'
-    name: 'dilithium_2'
-    level: 1
-    mix_with:
-      -
-        name: 'rsa3072'
-        rsa: true
-      -
-        name: 'ecdsa_nistp256'
-        openssl_nid: 'NID_X9_62_prime256v1'
-  -
-    family: 'Dilithium'
-    name: 'dilithium_3'
-    level: 3
-    mix_with:
-      -
-        name: 'ecdsa_nistp384'
-        openssl_nid: 'NID_secp384r1'
-  -
-    family: 'Dilithium'
-    name: 'dilithium_5'
-    level: 5
-    mix_with:
-      -
-        name: 'ecdsa_nistp521'
-        openssl_nid: 'NID_secp521r1'
-  -
     family: 'SLH-DSA'
     name: 'slh_dsa_pure_sha2_128f'
     enable: true
@@ -611,97 +547,8 @@ sigs:
         openssl_nid: 'NID_X9_62_prime256v1'
   -
     family: 'SLH-DSA'
-    name: 'slh_dsa_sha2_128s_simple'
-    level: 1
-    mix_with:
-      -
-        name: 'rsa3072'
-        rsa: true
-      -
-        name: 'ecdsa_nistp256'
-        openssl_nid: 'NID_X9_62_prime256v1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_shake_128f_simple'
-    level: 1
-    mix_with:
-      -
-        name: 'rsa3072'
-        rsa: true
-      -
-        name: 'ecdsa_nistp256'
-        openssl_nid: 'NID_X9_62_prime256v1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_shake_128s_simple'
-    level: 1
-    mix_with:
-      -
-        name: 'rsa3072'
-        rsa: true
-      -
-        name: 'ecdsa_nistp256'
-        openssl_nid: 'NID_X9_62_prime256v1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_sha2_192f_simple'
-    level: 3
-    mix_with:
-      -
-        name: 'ecdsa_nistp384'
-        openssl_nid: 'NID_secp384r1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_sha2_192s_simple'
-    level: 3
-    mix_with:
-      -
-        name: 'ecdsa_nistp384'
-        openssl_nid: 'NID_secp384r1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_shake_192f_simple'
-    level: 3
-    mix_with:
-      -
-        name: 'ecdsa_nistp384'
-        openssl_nid: 'NID_secp384r1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_shake_192s_simple'
-    level: 3
-    mix_with:
-      -
-        name: 'ecdsa_nistp384'
-        openssl_nid: 'NID_secp384r1'
-  -
-    family: 'SLH-DSA'
     name: 'slh_dsa_pure_sha2_256f'
     enable: true
-    level: 5
-    mix_with:
-      -
-        name: 'ecdsa_nistp521'
-        openssl_nid: 'NID_secp521r1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_sha2_256s_simple'
-    level: 5
-    mix_with:
-      -
-        name: 'ecdsa_nistp521'
-        openssl_nid: 'NID_secp521r1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_shake_256f_simple'
-    level: 5
-    mix_with:
-      -
-        name: 'ecdsa_nistp521'
-        openssl_nid: 'NID_secp521r1'
-  -
-    family: 'SLH-DSA'
-    name: 'slh_dsa_shake_256s_simple'
     level: 5
     mix_with:
       -

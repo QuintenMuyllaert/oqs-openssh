@@ -18,6 +18,7 @@ scratch/keygen-bench
 # The unpacked fork source, from the nix store. It is where the generator is run for
 # inspection; `nix build` gets it from fetchFromGitHub, so it is not the source.
 scratch/fork-src/
+scratch/pristine/
 
 # Generated generate.yml files. gen-all.py is the source; these are what it emits.
 scratch/generate-pure*.yml
