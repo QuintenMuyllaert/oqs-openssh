@@ -160,13 +160,24 @@ measures a connection refused in ~15 ms instead of a handshake, and the negotiat
 algorithm line never appears. Put `PerSourcePenalties no` in the test `sshd_config`.
 `scratch/measure-kex-time.sh` has it.
 
-**The key-type ceiling is 24, not 64.** `ssh-keyscan.c` switches on `int c_keytype` and
-each key type gets `((uint64_t)1<<N)`, N starting at 6 and counting composites. The last
-shift that fits is 30, so 24 key types. The shipped fork is exactly at it. Adding one
-signature gives 25 key types, shift 31, and the build fails with `duplicate case value`
-plus `overflow in conversion from 'long unsigned int' to 'int'`. All 221 liboqs signatures
-give 513 key types. See `docs/adr/0006-key-type-mask-caps-algorithm-count.md` and
-`scratch/ceiling-pure31.nix`, which is the failing side.
+**The key-type ceiling is 26, not 64 and not 24.** `ssh-keyscan.c` switches on `int
+c_keytype` and each key type gets `((uint64_t)1<<N)`, N starting at 6 and counting
+composites. The mask is a `uint64_t` but the switch variable is an `int`, so each case
+label is `1<<N` converted to `int`: `1<<31` is `INT_MIN`, distinct, not 0; `1<<32` and
+`1<<33` are both 0. The first collision is at 32, so the last shift that works is 32 and
+the ceiling is 26 key types. The shipped fork is at 24 (last shift 30) — two key types of
+headroom. 25 and 26 build (with a `-Woverflow` warning); 27 fails with `duplicate case
+value`. All 221 liboqs signatures give 513 key types and 487 duplicate case values.
+Measured at 24, 25, 26, 27 and 513 with `scratch/ceiling.nix` and the fixtures from
+`scratch/ceiling-exact.py`. See
+`docs/adr/0006-key-type-mask-caps-algorithm-count.md`.
+
+**A level-1 signature with no `mix_with` breaks `ssh-rsa.c`, not `ssh-keyscan.c`.**
+`list_l1_rsa_hybrids.fragment` closes the `if (` paren only when the last enabled
+signature *overall* has an RSA hybrid, so appending a level-1 sig with an empty `mix_with`
+leaves the chain ending in `||` before `return SSH_DIGEST_SHA256;`: `expected expression
+before 'return'`. This is what an earlier version of ADR 0006 mistook for the key-type
+ceiling. Reproduce with `scratch/rsa-bug.py`. Ceiling fixtures must add level-5 signatures.
 
 **`ssh -Q kex` counts more names than `generate.yml` has blocks.** The kex-all binary
 reports 107; the generated file has 41 KEM blocks and 92 names. The extra 16 are the

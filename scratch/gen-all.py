@@ -231,7 +231,11 @@ def main():
 
     kex_new = sum(1 for k in kexs if k["name"] not in existing_kex_names)
     sig_new = sum(1 for s in sigs if s["name"] not in existing_sig_names)
-    key_types = len(sigs) + sum(len(s["mix_with"]) for s in sigs)
+    # Only enabled sig blocks get a KT_ define in ssh-keyscan.c. The generator emits
+    # the mask from the sigs it actually turns on, so counting disabled blocks here
+    # over-reports: the shipped file has 26 sig blocks but 24 fragment key types.
+    enabled = [s for s in sigs if s.get("enable")]
+    key_types = len(enabled) + sum(len(s.get("mix_with") or []) for s in enabled)
     kex_names = sum(1 + len([c for c in k["mix_with"]]) for k in kexs)
     print(f"# mode: {mode}", file=sys.stderr)
     print(f"# kex blocks: {len(kexs)} (+{kex_new})", file=sys.stderr)

@@ -20,5 +20,9 @@ scratch/keygen-bench
 scratch/fork-src/
 scratch/pristine/
 
-# Generated generate.yml files. gen-all.py is the source; these are what it emits.
+# Generated generate.yml files. gen-all.py and ceiling-exact.py are the source; these
+# are what they emit. Regenerate before a ceiling build:
+#   python3 scratch/ceiling-exact.py 25 > scratch/ceiling-25.yml
 scratch/generate-pure*.yml
+scratch/ceiling-*.yml
+scratch/rsa-bug.yml
