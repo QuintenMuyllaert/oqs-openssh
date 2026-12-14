@@ -2,3 +2,14 @@
 /result-*
 /.direnv/
 *.drv
+
+# The measurement scripts keygen host keys into temp dirs under scratch. Private
+# key material does not belong in the repo.
+scratch/t*/
+scratch/dbgW/
+scratch/*_key
+scratch/k1
+
+# Compiled probes: probe.c is the source, the binary is rebuilt from it.
+scratch/probe
+scratch/probe16
