@@ -3,8 +3,9 @@
 # postPatch. The generator is not run by the fork's build, so this is what makes
 # generate.yml the source of truth.
 #
-# Kept as a separate package so `nix build .#oqs-openssh-all` can be iterated on
-# without touching the shipped package.
+# overlay.nix uses it for oqs-openssh-kex-all, which builds. The all mode is not
+# exported as a package: 513 key types fails the ssh-keyscan.c mask. scratch/ceiling.nix
+# is the failing-side test, and it builds the smaller boundary cases.
 {
   pkgs,
   src,

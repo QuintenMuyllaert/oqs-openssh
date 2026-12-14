@@ -121,7 +121,6 @@
         system: pkgs: {
           default = pkgs.oqs-openssh;
           oqs-openssh = pkgs.oqs-openssh;
-          oqs-openssh-all = pkgs.oqs-openssh-all;
           oqs-openssh-kex-all = pkgs.oqs-openssh-kex-all;
           oqs-sshfs = pkgs.oqs-sshfs;
         }

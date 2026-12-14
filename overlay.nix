@@ -88,24 +88,14 @@ let
     }
   );
 
-  # Every algorithm liboqs 0.16.0 ships, enabled. The fork ships pre-generated C —
-  # oqs-template/generate.py is not run by the build — so this swaps in a generated
-  # generate.yml and runs the generator in postPatch. Same packaging as above.
-  oqs-openssh-all = final.callPackage (import ./scratch/all-package.nix) {
-    src = oqs-openssh-unwrapped.src;
-    generateYml = ./scratch/generate-all.yml;
-    pname = "oqs-openssh-all";
-    # The fork's version.h string does not change when algorithms are added, so
-    # `ssh -V` prints the same thing as the shipped package.
-    version = "10.4-2026-08_p1";
-  };
-
   # Every KEX liboqs 0.16.0 ships, enabled, with the fork's current signature set.
   # The signature side is capped by ssh-keyscan.c: each key type gets a bit in a
-  # uint64_t mask (`#define KT_X ((uint64_t)1<<N)`), so the number of key types is
-  # bounded by 64. 221 sigs x 4 composites = 514 key types needs shifts past 63,
-  # which is undefined and emits duplicate `case` values — the build fails with
-  # "duplicate case value" in ssh-keyscan.c. This mode keeps key types at 32.
+  # uint64_t mask (`#define KT_X ((uint64_t)1<<N)`), and the switch is on int, so the
+  # last shift that fits is 30. The fragment adds 24 key types, shifts 7 to 30, exactly
+  # at the ceiling. 221 sigs gives 513 fragment key types, shifts 7 to 519, 489 past 30,
+  # which emits duplicate `case` values — the build fails with "duplicate case value" in
+  # ssh-keyscan.c. This mode keeps the fragment at 24. See
+  # docs/adr/0006-key-type-mask-caps-algorithm-count.md.
   oqs-openssh-kex-all = final.callPackage (import ./scratch/all-package.nix) {
     src = oqs-openssh-unwrapped.src;
     generateYml = ./scratch/generate-kex-all.yml;
@@ -168,7 +158,6 @@ in
 {
   inherit
     oqs-openssh
-    oqs-openssh-all
     oqs-openssh-kex-all
     oqs-openssh-unwrapped
     oqs-sshfs
