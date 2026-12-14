@@ -98,6 +98,40 @@ systemd's drop-in by absolute store path, and ssh checks the owner of every file
 Inside a build sandbox that file belongs to neither the build user nor a uid ssh accepts, so
 ssh fails with `Bad owner or permissions` before it parses a single algorithm line.
 
+**In OpenSSH 10.x the KEX code is not in `sshd`.** It is in `libexec/sshd-session` and
+`libexec/sshd-auth`, the privsep children. `strings sshd | grep <debug text>` finds nothing
+and the conclusion "the dump is not compiled in" is wrong. Check the libexec binaries.
+
+**sshd's stderr must be a pipe, not a regular file, when a KEX debug build dumps blobs.**
+`ssh_sandbox_child` (sandbox-rlimit.c) sets `RLIMIT_FSIZE = 0` in the privsep child, and that
+limit applies to writes to regular files. `sshd -D > log 2>&1` makes the child inherit the
+file, the first write past offset 0 raises SIGXFSZ (signal 25), and the session child dies
+mid-KEX: `mm_reap: child terminated by signal 25`. Use `sshd -D 2>&1 | cat > log`.
+`scratch/measure-blobs-pipe.sh` is the working form.
+
+**`DEBUG_KEXECDH` is compile time, not `LogLevel`.** The shipped package has every
+`dump_digest` compiled out, so `ssh -o LogLevel=DEBUG3` can never print a KEX blob. Build
+with `-DDEBUG_KEXECDH` (scratch/debug-kexecdh.nix). The fork's own `kexmlkem768x25519.c` has
+14 dumps behind the gate; the generated OQS modules have theirs commented out, and the
+commented line uses `OQS_KEM_##ALG##_length_ciphertext`, which does not compile in the
+generic functions — the length is `kem->length_ciphertext`.
+
+**A standalone `.nix` that uses nixpkgs' `common.nix` needs `pkgs.callPackage` around the
+import.** `import (… + /common.nix) { pname = …; src = …; }` returns a function that still
+wants `fetchurl`, `lib` and the rest. Calling it directly fails with
+`function 'anonymous lambda' called without required argument 'fetchurl'`.
+
+**mawk has no interval regex, and awk's `$0 ~ label` reads `+` and `(` as metacharacters.**
+`$0 ~ "kem pub + ec point"` never matches. Use `index($0, label)`.
+
+**liboqs renamed HQC between 0.15.0 and 0.16.0.** 0.15.0 has `HQC-128/192/256` and builds
+them off (`#undef OQS_ENABLE_KEM_hqc_128`); 0.16.0 has `HQC-1/3/5` and builds them on. The
+fork's generated code spells the macro from `name:` in `generate.yml`, so the fork at
+4c308eff cannot use 0.16.0's HQC without renaming the three blocks. See `docs/measured.md`.
+
+**Backgrounding with `&` in a one-liner loses your variables.** `A=… && cmd &` ends the
+shell at `&`; the next line sees `$A` as empty. Write a script.
+
 ## Algorithm counts
 
 25 post-quantum signature types, 39 post-quantum KEX, 9 classic KEX, 27 host keys (25 post-quantum + ed25519 + RSA). `ssh -Q kex` on the fork reports 51; the 3 left out are `diffie-hellman-group1-sha1`, `diffie-hellman-group14-sha1` and `diffie-hellman-group-exchange-sha1`.
