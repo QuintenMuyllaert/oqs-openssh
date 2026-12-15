@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+# Emit lib/inventory.nix: every liboqs 0.16.0 KEM and signature as a Nix attrset,
+# with the fields the fork's oqs-template fragments derive from.
+#
+# This is the superset a selection picks from. It is generated, not typed: the names,
+# liboqs strings, levels, hashes and default mix_with all come out of generate-all.yml
+# (which scratch/gen-all.py built from liboqs' own headers) plus the claimed_nist_level
+# probe. Nothing here is a number copied from a table.
+#
+# Run inside nix develop:
+#   python3 scratch/gen-inventory.py > lib/inventory.nix
+#
+# The point of making it Nix data is that lib/selection.nix can then compute the
+# ssh-keyscan.c key-type count at eval time and refuse a selection that crosses the
+# 26-key-type ceiling, instead of failing deep in the C with "duplicate case value".
+
+import csv
+
+import yaml
+
+# KEX level is not in generate.yml (the fork derives the hash from it, not the other
+# way), so read claimed_nist_level out of the probe, keyed by the liboqs string.
+kem_level = {}
+sig_level = {}
+sig_version = {}
+kem_version = {}
+for row in csv.reader(open("scratch/all16-probed.tsv"), delimiter="\t"):
+    if row[0] == "K":
+        kem_level[row[1]] = int(row[2])
+        kem_version[row[1]] = row[3]
+    elif row[0] == "S":
+        sig_level[row[1]] = int(row[2])
+        sig_version[row[1]] = row[3]
+
+kem_string = {}
+for line in open("scratch/kem16-map.tsv"):
+    if line.strip():
+        macro, string = line.rstrip("\n").split("\t")[:2]
+        kem_string[macro] = string
+
+sig_string = {}
+for line in open("scratch/sig16-map.tsv"):
+    if line.strip():
+        macro, string = line.rstrip("\n").split("\t")[:2]
+        sig_string[macro] = string
+
+y = yaml.safe_load(open("scratch/generate-all.yml"))
+
+
+def q(s):
+    """Nix double-quoted string. The algorithm names have no quotes or backslashes,
+    but escape anyway so a future name cannot break the file."""
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def emit_mix(mix, indent):
+    pad = " " * indent
+    if not mix:
+        return [f"{pad}[ ];"]
+    out = [f"{pad}["]
+    for m in mix:
+        out.append(f"{pad}  {{")
+        for k, v in m.items():
+            if isinstance(v, bool):
+                out.append(f"{pad}    {k} = {'true' if v else 'false'};")
+            else:
+                out.append(f"{pad}    {k} = {q(v)};")
+        out.append(f"{pad}  }}")
+    out.append(f"{pad}];")
+    return out
+
+
+def emit_kex(k, indent):
+    pad = " " * indent
+    name = k["name"]
+    string = kem_string.get(name, name)
+    lines = [f"{pad}  {{"]
+    lines.append(f"{pad}    family = {q(k['family'])};")
+    lines.append(f"{pad}    name = {q(name)};")
+    lines.append(f"{pad}    liboqs = {q(string)};")
+    lines.append(f"{pad}    level = {kem_level.get(string, 0)};")
+    lines.append(f"{pad}    hash = {q(k['hash'])};")
+    lines.append(f"{pad}    prettyName = {q(k['pretty_name'])};")
+    lines.append(f"{pad}    mixWith =")
+    lines += emit_mix(k["mix_with"], indent + 4)
+    lines.append(f"{pad}  }}")
+    return lines
+
+
+def emit_sig(s, indent):
+    pad = " " * indent
+    name = s["name"]
+    string = sig_string.get(name, name)
+    lines = [f"{pad}  {{"]
+    lines.append(f"{pad}    family = {q(s['family'])};")
+    lines.append(f"{pad}    name = {q(name)};")
+    lines.append(f"{pad}    liboqs = {q(string)};")
+    # Two levels, and they are not the same number for every algorithm.
+    #
+    # `level` is what the fork's generate.yml says, and it is a build input:
+    # oqs-template/ssh-rsa.c/list_l1_rsa_hybrids.fragment keys on level == 1, and
+    # ssh-keygen.c/handle_ecdsa_hybrids.fragment keys on level 3 / 5. Emitting a
+    # different number there changes the generated C.
+    #
+    # `nistLevel` is claimed_nist_level read out of liboqs 0.16.0 by the probe, and it
+    # is what the proposal order is built on (docs/adr/0005).
+    #
+    # They disagree for exactly one algorithm in the shipped set: ML-DSA-44, which the
+    # fork's generate.yml calls level 1 and liboqs 0.16.0 claims as level 2. liboqs 0.15
+    # also said 2, so the fork's YAML is the odd one out. Both numbers are right for
+    # their own job, so both are carried.
+    lines.append(f"{pad}    level = {s.get('level', sig_level.get(string, 0))};")
+    lines.append(f"{pad}    nistLevel = {sig_level.get(string, 0)};")
+    # alg_version straight out of liboqs: "FIPS204" for ML-DSA, "round2" for MAYO,
+    # "20211101 with PQClean patches" for Falcon. It says how far the scheme has got,
+    # which is the tie-breaker the proposal order uses inside a NIST category.
+    lines.append(f"{pad}    standard = {q(sig_version.get(string, ''))};")
+    if "pretty_name" in s:
+        lines.append(f"{pad}    prettyName = {q(s['pretty_name'])};")
+    lines.append(f"{pad}    mixWith =")
+    lines += emit_mix(s["mix_with"], indent + 4)
+    lines.append(f"{pad}  }}")
+    return lines
+
+
+print("# Generated by scratch/gen-inventory.py from liboqs 0.16.0's own headers via")
+print("# scratch/gen-all.py and the claimed_nist_level probe. Do not edit by hand;")
+print("# regenerate with:")
+print("#   python3 scratch/gen-inventory.py > lib/inventory.nix")
+print("#")
+print("# The full superset a selection picks from: every KEM and signature liboqs")
+print("# 0.16.0 ships, with the fields the fork's oqs-template fragments derive a wire")
+print("# name, a key type and a host-key path from. `level` is claimed_nist_level.")
+print("#")
+print("# mixWith is the fork's default pairing for that algorithm. A selection may")
+print("# override it; see lib/selection.nix.")
+print("{")
+print("  kex = [")
+for k in y["kexs"]:
+    print("\n".join(emit_kex(k, 2)))
+print("  ];")
+print("")
+print("  sig = [")
+for s in y["sigs"]:
+    print("\n".join(emit_sig(s, 2)))
+print("  ];")
+print("}")
