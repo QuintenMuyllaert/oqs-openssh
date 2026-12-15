@@ -30,7 +30,21 @@ let
   pkg = cfg.package;
   sshdConfig = selectionConfig.config.environment.etc."ssh/sshd_config".source;
 
+  # sshfs is enabled on selectionConfig so this can assert the wrapper is built from
+  # cfg.package and not from pkgs.oqs-sshfs. sshfs shells out to ssh with a PATH of its
+  # own, so programs.ssh.package does not reach it - see docs/adr/0004. A wrapper pinned
+  # to the shipped fork would be a client that cannot parse the host key this host offers.
+  #
+  # Read out of the system's own systemPackages rather than by globbing /nix/store: the
+  # default-selection oqs-sshfs is in the store too, and a glob picks an arbitrary one.
+
   lines = xs: builtins.concatStringsSep "\n" (map builtins.toString xs);
+
+  # systemPackages holds derivations, not paths, so match on the derivation name and let
+  # the shell interpolation resolve it to an output path.
+  sshfsPackage = builtins.head (
+    builtins.filter (p: (p.name or "") == "oqs-sshfs") selectionConfig.config.environment.systemPackages
+  );
 
   # "type<TAB>bits<TAB>path" per line, so the check asks the package for each keygen
   # type directly instead of guessing it back out of the filename. The path is derived
@@ -136,6 +150,13 @@ pkgs.runCommand "oqs-check-selection-package"
       exit 1
     fi
     [ "$fail" = 0 ] || exit 1
+
+    # The sshfs wrapper has to point at the selection-built fork, not the shipped one.
+    # pkgs.oqs-sshfs is oqs-sshfsFor applied to the shipped build, so a module that still
+    # used it would land here with the shipped store path.
+    SSHFS=${sshfsPackage}
+    grep -o 'ssh_command=[^ "]*' "$SSHFS/bin/oqs-sshfs" > $out/sshfs-ssh_command.txt
+    grep -F "ssh_command=${pkg}/bin/ssh" "$SSHFS/bin/oqs-sshfs" > /dev/null
 
     # And sshd accepts a config that actually holds every one of them.
     sed "s#^HostKey /etc/ssh/#HostKey $PWD/keys/#" ${sshdConfig} > sshd_config

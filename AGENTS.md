@@ -134,6 +134,11 @@ path to stock openssh, and plain `sshfs` then failed against this module's own s
 `pkgs.sshfs` is an alias of `pkgs.sshfs-fuse`, so it carries through. Do not drop that
 override thinking `oqs-sshfs` is enough.
 
+`pkgs.oqs-sshfs` is `oqs-sshfsFor` applied to the **shipped** fork. A host that set
+`services.oqs-openssh.algorithms` installs a different fork, so the module builds its
+wrapper from `cfg.package` instead — `checks.selection-package` asserts the wrapper's
+`ssh_command` is the selection-built store path.
+
 `gvfs` is the same problem through a different door: nixpkgs hardcodes its ssh at compile time
 (`-DSSH_PROGRAM` in daemon/meson.build), so the string sits inside
 `libexec/.gvfsd-sftp-wrapped` and neither PATH nor programs.ssh.package can reach it. The

@@ -62,7 +62,7 @@ Twelve checks — nine inline in `flake.nix`, three in `checks/`:
 | `gvfs-plain-client` | gvfs's sftp backend spawns the fork, not stock openssh — its ssh path is baked in at compile time, so no PATH trick reaches it |
 | `stock-client-config` | with `stockCompatibleClient = true`, stock OpenSSH 10.6p2 parses the generated `ssh_config`, the fork parses it too, the server side still leads with post-quantum and still holds 27 host keys, and the default `ssh_config` is still one stock refuses |
 | `selection` | the selection reproduces the shipped build, and a fork generated *from* the selection implements the same algorithm set |
-| `selection-package` | a non-default selection reaches the C: the package changes, `sshd_config` offers the new composite, `ssh-keygen` generates it, and `sshd -t` accepts a config holding all 28 host keys |
+| `selection-package` | a non-default selection reaches the C: the package changes, `sshd_config` offers the new composite, `ssh-keygen` generates it, `sshd -t` accepts a config holding all 28 host keys, and the `oqs-sshfs` wrapper points at the selected fork |
 | `selection-ceiling` | a selection over the 26-key-type mask fails at eval, naming the signature, instead of failing in `ssh-keyscan.c` after a full dependency build |
 
 Run one: `nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild`.

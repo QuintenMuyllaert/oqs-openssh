@@ -75,6 +75,8 @@
           {
             services.oqs-openssh = {
               enable = true;
+              # On so the check can assert the sshfs wrapper follows the selection too.
+              sshfs = true;
               algorithms = {
                 kex = (import ./lib/default-selection.nix).kex;
                 sig = [

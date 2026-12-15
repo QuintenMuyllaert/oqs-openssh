@@ -113,6 +113,13 @@ Three checks make the layer load-bearing rather than decorative:
   has a name for, `ssh-mldsa44-ed25519`, is spelled `ssh-mldsa44-ed25519@openssh.com` by
   the fork and neither build accepts the other's spelling. A stock-compatible client falls
   back to a classic host key. `0003` covers the KEX half.
+- **`oqs-sshfs` follows the selection.** `pkgs.oqs-sshfs` is `oqs-sshfsFor` applied to
+  the shipped fork, which is right for `nix build .#oqs-sshfs` and wrong for a host that
+  selected something else: sshfs shells out to ssh on a PATH of its own, so
+  `programs.ssh.package` does not reach it (`0004`). The module now builds the wrapper
+  from `cfg.package`, and `checks.selection-package` asserts the wrapper's `ssh_command`
+  is the selection-built store path.
+
 - **Two Nix traps cost a run each and are worth knowing.** `builtins.toString` on a Nix
   Boolean is the empty string, not `"true"`/`"false"`, so a shell comparison against
   `"false"` passes for the wrong reason; convert the boolean in Nix. And `concatStringsSep`

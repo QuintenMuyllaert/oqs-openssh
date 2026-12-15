@@ -202,6 +202,12 @@ in
     oqs-openssh-unwrapped
     oqs-openssh-with-selection
     oqs-sshfs
+    # Exported as well as oqs-sshfs: the module has to build the wrapper around its
+    # own cfg.package, which is a function of the selection. oqs-sshfs is this
+    # function applied to the shipped fork, which is the right thing for a plain
+    # `nix build .#oqs-sshfs` and the wrong thing for a host that selected something
+    # else.
+    oqs-sshfsFor
     ;
 
   # Not a new package: the same sshfs-fuse, with its ssh rebound. Exporting it from

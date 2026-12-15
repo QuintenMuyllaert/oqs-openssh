@@ -160,8 +160,10 @@ in
       example = true;
       description = ''
         Add `oqs-sshfs`: sshfs wrapped with
-        `-o ssh_command=«oqs-openssh»/bin/ssh`. sshfs shells out to ssh, so
-        `programs.ssh.package` does not reach it.
+        `-o ssh_command=«services.oqs-openssh.package»/bin/ssh`. sshfs shells out to
+        ssh, so `programs.ssh.package` does not reach it. The wrapper follows
+        `algorithms`: a host that selected a different fork gets an sshfs that speaks
+        that fork's key types.
       '';
     };
 
@@ -389,6 +391,11 @@ in
       kexAlgorithms = lib.mkDefault clientKexOptions;
     };
 
-    environment.systemPackages = lib.mkIf cfg.sshfs [ pkgs.oqs-sshfs ];
+    # pkgs.oqs-sshfs is the wrapper around the *shipped* fork. A host that set
+    # `algorithms` installs a different fork, and an sshfs pinned to the shipped one
+    # would then be a client that cannot parse the host key its own server offers.
+    # So the wrapper is built from cfg.package, the same package services.openssh and
+    # programs.ssh got.
+    environment.systemPackages = lib.mkIf cfg.sshfs [ (pkgs.oqs-sshfsFor cfg.package) ];
   };
 }
