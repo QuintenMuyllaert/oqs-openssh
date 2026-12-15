@@ -125,7 +125,34 @@ in
       services.openssh and programs.ssh)
     '';
 
-    package = lib.mkPackageOption pkgs "oqs-openssh" { };
+    # The fork this host runs. The default is the shipped build — the fork's own
+    # pre-generated C, which is not rebuilt from a selection — and that is fine only
+    # because the default `algorithms` selection describes exactly what that build
+    # implements. Change `algorithms` and this has to change with it, or the config
+    # names key types the binary cannot generate, which is the freedom bug: sshd
+    # offering `ssh-rsa3072-falcon1024` from a build that has no such key type.
+    #
+    # So the default is conditional rather than fixed: an `algorithms` selection that
+    # differs from lib/default-selection.nix builds the fork from that selection.
+    package = lib.mkOption {
+      type = lib.types.package;
+      default =
+        if cfg.algorithms == (import ../lib/default-selection.nix) then
+          pkgs.oqs-openssh
+        else
+          pkgs.oqs-openssh-with-selection cfg.algorithms;
+      defaultText = lib.literalExpression ''
+        if services.oqs-openssh.algorithms == lib.oqs.defaultSelection
+        then pkgs.oqs-openssh
+        else pkgs.oqs-openssh-with-selection services.oqs-openssh.algorithms
+      '';
+      description = ''
+        The OpenSSH build used for both `services.openssh.package` and
+        `programs.ssh.package`. Left alone it is the shipped fork; set `algorithms`
+        and it becomes a fork generated from that selection, so the binary and the
+        config cannot disagree about which key types exist.
+      '';
+    };
 
     sshfs = lib.mkOption {
       type = lib.types.bool;
@@ -212,8 +239,126 @@ in
     algo = lib.mkOption {
       type = lib.types.raw;
       internal = true;
-      default = import ../lib/algorithms.nix { };
-      description = "The algorithm inventory. Not meant to be set.";
+      default = (import ../lib/selection.nix { }) cfg.algorithms;
+      defaultText = lib.literalExpression ''
+        (import <oqs-openssh/lib/selection.nix> { }) services.oqs-openssh.algorithms
+      '';
+      description = ''
+        The algorithm inventory, derived from `services.oqs-openssh.algorithms`.
+        Not meant to be set.
+      '';
+    };
+
+    algorithms = lib.mkOption {
+      # A selection, not a list of wire names: you name algorithms and their composite
+      # partners, and the wire names, key types, host-key paths and the generate.yml the
+      # fork's generator consumes all come out of that one list.
+      #
+      # Entries are either a bare algorithm name (the liboqs macro, as in
+      # lib/inventory.nix) or an attrset giving it explicit composite partners.
+      type = lib.types.submodule {
+        options = {
+          kex = lib.mkOption {
+            type = lib.types.listOf (
+              lib.types.oneOf [
+                lib.types.str
+                (lib.types.submodule {
+                  options = {
+                    name = lib.mkOption {
+                      type = lib.types.str;
+                      description = "KEM macro from lib/inventory.nix, e.g. ml_kem_1024.";
+                    };
+                    mix = lib.mkOption {
+                      type = lib.types.nullOr (lib.types.listOf lib.types.str);
+                      default = null;
+                      defaultText = lib.literalExpression "null";
+                      description = ''
+                        Hybrid curves: `nistp256`, `nistp384`, `nistp521`, `x25519`.
+                        `null` (the default) keeps the KEM's own default hybrids for its
+                        NIST level; a list replaces them.
+                      '';
+                    };
+                  };
+                })
+              ]
+            );
+            default = (import ../lib/default-selection.nix).kex;
+            defaultText = lib.literalExpression "lib.oqs.defaultSelection.kex";
+            description = ''
+              Key exchange, in proposal order: the first name a client proposes that the
+              server also offers is the one used, so this list's order is the decision.
+              NIST category descending, hybrids before pure.
+            '';
+          };
+
+          sig = lib.mkOption {
+            type = lib.types.listOf (
+              lib.types.oneOf [
+                lib.types.str
+                (lib.types.submodule {
+                  options = {
+                    name = lib.mkOption {
+                      type = lib.types.str;
+                      description = "Signature macro from lib/inventory.nix, e.g. falcon_1024.";
+                    };
+                    mix = lib.mkOption {
+                      type = lib.types.nullOr (lib.types.listOf lib.types.str);
+                      default = null;
+                      defaultText = lib.literalExpression "null";
+                      description = ''
+                        The classical half of a composite host key: `rsa3072`,
+                        `ecdsa_nistp256`, `ecdsa_nistp384` or `ecdsa_nistp521`. `null`
+                        (the default) keeps the signature's own default partner(s) for
+                        its NIST level; a list replaces them, and `mix = [ ]` is a real
+                        choice — a pure post-quantum key with no composite at all.
+
+                        A composite is never stronger than its post-quantum part and is
+                        one assumption weaker to rely on than the pure key beside it:
+                        `ssh-oqs.c:ssh_generic_verify` requires both halves to verify.
+                      '';
+                    };
+                  };
+                })
+              ]
+            );
+            default = (import ../lib/default-selection.nix).sig;
+            defaultText = lib.literalExpression "lib.oqs.defaultSelection.sig";
+            description = ''
+              Host key signatures, in proposal order, and for each one which classical
+              algorithm to composite it with. Each entry costs 1 key type and each
+              composite partner 1 more, against the 26-key-type ceiling in
+              ssh-keyscan.c; `lib/selection.nix` refuses a selection over it at eval
+              time rather than letting the build fail in the C. See
+              docs/adr/0006-key-type-mask-caps-algorithm-count.md.
+            '';
+          };
+        };
+      };
+      default = { };
+      description = ''
+        Which post-quantum algorithms this host offers, and which classical algorithm
+        each post-quantum signature is composited with.
+
+        One selection drives both halves that used to be kept in sync by hand: the
+        `generate.yml` the fork's generator turns into C, and the `sshd_config` /
+        `ssh_config` written here. That is what makes a composite like
+        `ssh-rsa3072-falcon1024` a config edit:
+
+            services.oqs-openssh.algorithms.sig = [
+              "ml_dsa_87"
+              "slh_dsa_pure_sha2_256f"
+              {{
+                name = "falcon_1024";
+                mix = [ "ecdsa_nistp521" "rsa3072" ];
+              }}
+              ...
+            ];
+
+        and `services.oqs-openssh.package` rebuilds the fork with it. A name that is not
+        in lib/inventory.nix, a composite partner that does not exist for that KEM, a
+        selection over the key-type ceiling, or a level-1 signature with no RSA partner
+        all fail at eval with a message naming the algorithm.
+      '';
     };
   };
 
