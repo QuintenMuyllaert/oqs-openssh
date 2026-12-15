@@ -91,10 +91,10 @@ let
   # Every KEX liboqs 0.16.0 ships, enabled, with the fork's current signature set.
   # The signature side is capped by ssh-keyscan.c: each key type gets a bit in a
   # uint64_t mask (`#define KT_X ((uint64_t)1<<N)`), and the switch is on int, so the
-  # last shift that fits is 30. The fragment adds 24 key types, shifts 7 to 30, exactly
-  # at the ceiling. 221 sigs gives 513 fragment key types, shifts 7 to 519, 489 past 30,
-  # which emits duplicate `case` values — the build fails with "duplicate case value" in
-  # ssh-keyscan.c. This mode keeps the fragment at 24. See
+  # last shift that fits is 32, so the ceiling is 26 key types. The fragment adds 24 key
+  # types, shifts 7 to 30. 221 sigs gives 513 fragment key types, shifts 7 to 519, 487 of
+  # them past 32, which emits 487 duplicate `case` values — the build fails with
+  # "duplicate case value" in ssh-keyscan.c. This mode keeps the fragment at 24. See
   # docs/adr/0006-key-type-mask-caps-algorithm-count.md.
   oqs-openssh-kex-all = final.callPackage (import ./scratch/all-package.nix) {
     src = oqs-openssh-unwrapped.src;
@@ -102,6 +102,38 @@ let
     pname = "oqs-openssh-kex-all";
     version = "10.4-2026-08_p1";
   };
+
+  # A fork built from a selection instead of from the fork's own pre-generated C.
+  #
+  # The shipped oqs-openssh above never runs oqs-template/generate.py: the tarball
+  # already contains the generated C, so its algorithm set is whatever the OQS project
+  # chose. This one takes a selection — which KEMs, which signatures, and for each
+  # signature which classical partner to composite it with — renders it as
+  # generate.yml, and runs the generator in postPatch.
+  #
+  # That is what makes "which key combos do I want" a config question rather than a
+  # fork-editing question: { name = "falcon_1024"; mix = [ "ecdsa_nistp521" "rsa3072" ]; }
+  # produces ssh-rsa3072-falcon1024 in the binary, and the same selection is what the
+  # NixOS module writes into sshd_config. Neither side can name an algorithm the other
+  # does not have, because both come from one list.
+  #
+  # lib/selection.nix checks the two fork constraints at eval time, so an over-ceiling
+  # selection or a level-1 signature with no RSA partner fails here with a message
+  # naming the algorithm instead of after a full dependency build.
+  oqs-openssh-with-selection =
+    selection:
+    let
+      s = (import ./lib/selection.nix { }) selection;
+    in
+    final.callPackage (import ./scratch/all-package.nix) {
+      src = oqs-openssh-unwrapped.src;
+      generateYml = final.writeText "generate.yml" s.generateYml;
+      # A different pname on purpose: `nix why-depends` and the store path should say
+      # whether a system is running the fork's own build or one generated from a
+      # selection. version stays the fork's SSH_RELEASE, which is what `ssh -V` prints.
+      pname = "oqs-openssh-selected";
+      version = "10.4-2026-08_p1";
+    };
 
   # sshfs shells out to ssh, so programs.ssh.package does not reach it: sshfs resolves
   # `ssh` on a PATH of its own. nixpkgs builds sshfs-fuse with
@@ -140,26 +172,35 @@ let
 
   # oqs-sshfs stays as the explicit name: it pins the client with -o ssh_command=
   # instead of depending on a PATH entry.
-  oqs-sshfs = final.symlinkJoin {
-    name = "oqs-sshfs";
-    paths = [ final.sshfs ];
-    nativeBuildInputs = [ final.makeWrapper ];
-    postBuild = ''
-      makeWrapper ${final.sshfs}/bin/sshfs $out/bin/oqs-sshfs \
-        --add-flags "-o ssh_command=${oqs-openssh}/bin/ssh"
-    '';
-    meta = {
-      description = "sshfs wired to use the OQS OpenSSH client";
-      homepage = "https://github.com/open-quantum-safe/openssh";
-      license = final.lib.licenses.bsd3;
+  #
+  # It is a function of the package, because the package is a function of the
+  # selection: a client that cannot parse `ssh-rsa3072-falcon1024` is a client that
+  # cannot mount the host offering it. The module passes its own cfg.package through.
+  oqs-sshfsFor =
+    openssh:
+    final.symlinkJoin {
+      name = "oqs-sshfs";
+      paths = [ final.sshfs ];
+      nativeBuildInputs = [ final.makeWrapper ];
+      postBuild = ''
+        makeWrapper ${final.sshfs}/bin/sshfs $out/bin/oqs-sshfs \
+          --add-flags "-o ssh_command=${openssh}/bin/ssh"
+      '';
+      meta = {
+        description = "sshfs wired to use the OQS OpenSSH client";
+        homepage = "https://github.com/open-quantum-safe/openssh";
+        license = final.lib.licenses.bsd3;
+      };
     };
-  };
+
+  oqs-sshfs = oqs-sshfsFor oqs-openssh;
 in
 {
   inherit
     oqs-openssh
     oqs-openssh-kex-all
     oqs-openssh-unwrapped
+    oqs-openssh-with-selection
     oqs-sshfs
     ;
 
