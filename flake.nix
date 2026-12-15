@@ -63,6 +63,83 @@
 
       cfg = checkConfig.config.services.oqs-openssh;
 
+      # A third system: the same module with a non-default selection, so a check can
+      # read the sshd_config and the package that selection produces. falcon_1024 gets
+      # an rsa3072 partner next to its ecdsa_nistp521 one — 10 signatures + 15
+      # composites = 25 key types, one under the 26 ceiling. This is the composite the
+      # shipped fork does not have, so the check proves the selection reaches the C.
+      selectionConfig = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [
+          self.nixosModules.default
+          {
+            services.oqs-openssh = {
+              enable = true;
+              algorithms = {
+                kex = (import ./lib/default-selection.nix).kex;
+                sig = [
+                  "ml_dsa_87"
+                  "slh_dsa_pure_sha2_256f"
+                  {
+                    name = "falcon_1024";
+                    mix = [
+                      "ecdsa_nistp521"
+                      "rsa3072"
+                    ];
+                  }
+                  "mayo_5"
+                  "ml_dsa_65"
+                  "mayo_3"
+                  "ml_dsa_44"
+                  "slh_dsa_pure_sha2_128f"
+                  "falcon_512"
+                  "mayo_2"
+                ];
+              };
+            };
+            networking.hostName = "oqs-selection";
+            system.stateVersion = "24.11";
+            boot.loader.grub.enable = false;
+            boot.kernelParams = [ "console=tty1" ];
+            fileSystems."/" = {
+              device = "/dev/disk/by-label/oqs-check";
+              fsType = "ext4";
+            };
+          }
+        ];
+      };
+
+      # The ceiling guard has to fire at eval, so it is evaluated here rather than in a
+      # build sandbox that has no nix to ask. 10 signatures each with two classical
+      # partners is 30 generated key types against a ceiling of 26; forcing .keyTypes
+      # runs the check, and tryEval turns the throw into a value a check can assert on.
+      # A let binding nobody reads never evaluates, so overCeilingGuard is read below.
+      overCeiling = (import ./lib/selection.nix { }) {
+        kex = [ "ml_kem_768" ];
+        sig =
+          map
+            (n: {
+              name = n;
+              mix = [
+                "ecdsa_nistp256"
+                "rsa3072"
+              ];
+            })
+            [
+              "ml_dsa_87"
+              "slh_dsa_pure_sha2_256f"
+              "falcon_1024"
+              "mayo_5"
+              "ml_dsa_65"
+              "mayo_3"
+              "ml_dsa_44"
+              "slh_dsa_pure_sha2_128f"
+              "falcon_512"
+              "mayo_2"
+            ];
+      };
+      overCeilingGuard = builtins.tryEval overCeiling.keyTypes;
+
       # sshd_config is written with `source` (a built file); ssh_config is written with
       # `text`. Reading .text off sshd_config gives null, which is a mistake worth
       # remembering: the two files are built by different code paths.
@@ -430,8 +507,40 @@
           # A classic ed25519 and rsa host key have to stay in the list, or a client
           # that is not running this fork gets "kex: host key algorithm: (no match)".
           classic-host-keys = pkgs.runCommand "oqs-check-classic-host-keys" { } ''
-            grep '^HostKey /etc/ssh/ssh_host_ed25519_key$' ${sshdConfig}
-            grep '^HostKey /etc/ssh/ssh_host_rsa_key$' ${sshdConfig}
+            grep -x 'HostKey /etc/ssh/ssh_host_ed25519_key' ${sshdConfig}
+            grep -x 'HostKey /etc/ssh/ssh_host_rsa_key' ${sshdConfig}
+            touch $out
+          '';
+
+          # The selection reproduces the shipped fork, and a fork generated from the
+          # selection is the shipped fork, name for name and in the same order. This is
+          # the check that makes lib/selection.nix load-bearing instead of decorative:
+          # it builds the fork a second time, from the generate.yml the selection
+          # renders, and compares the two binaries' own algorithm lists.
+          selection = pkgs.callPackage ./checks/selection.nix { };
+
+          # A selection that is not the default one changes the package the module
+          # installs, so the config cannot name a key type the build does not have.
+          # The case it tests is the one that bit freedom: a composite host key
+          # configured but never generated.
+          selection-package = pkgs.callPackage ./checks/selection-package.nix {
+            inherit selectionConfig;
+          };
+
+          # The 26-key-type ceiling has to fail at eval, naming the signature, instead
+          # of failing in ssh-keyscan.c with "duplicate case value" after a full
+          # dependency build. overCeilingGuard is computed above, in Nix, because a
+          # runCommand sandbox has no nix to ask.
+          # toString on a Nix Boolean is the empty string, not "true"/"false" — so the
+          # boolean is converted here, in Nix, rather than in the shell.
+          selection-ceiling = pkgs.runCommand "oqs-check-selection-ceiling" { } ''
+            mkdir -p $out
+            # guardFired is "true" only when the selection threw, which is the pass.
+            if [ "${if overCeilingGuard.success then "false" else "true"}" != "true" ]; then
+              echo "a 30-key-type selection did NOT trip the 26-key-type ceiling guard" >&2
+              exit 1
+            fi
+            echo "30 generated key types refused at eval time" > $out/ceiling-guard.txt
             touch $out
           '';
         }
