@@ -48,7 +48,7 @@ exchange, so a stock peer lands on the classic host key and on ML-KEM-768.
 nix flake check
 ```
 
-Nine checks, all in `checks`:
+Twelve checks — nine inline in `flake.nix`, three in `checks/`:
 
 | check | what it proves |
 | --- | --- |
@@ -61,20 +61,35 @@ Nine checks, all in `checks`:
 | `sshfs-plain-client` | plain `sshfs` reaches the fork too, and stock openssh is not on its PATH |
 | `gvfs-plain-client` | gvfs's sftp backend spawns the fork, not stock openssh — its ssh path is baked in at compile time, so no PATH trick reaches it |
 | `stock-client-config` | with `stockCompatibleClient = true`, stock OpenSSH 10.6p2 parses the generated `ssh_config`, the fork parses it too, the server side still leads with post-quantum and still holds 27 host keys, and the default `ssh_config` is still one stock refuses |
+| `selection` | the selection reproduces the shipped build, and a fork generated *from* the selection implements the same algorithm set |
+| `selection-package` | a non-default selection reaches the C: the package changes, `sshd_config` offers the new composite, `ssh-keygen` generates it, and `sshd -t` accepts a config holding all 28 host keys |
+| `selection-ceiling` | a selection over the 26-key-type mask fails at eval, naming the signature, instead of failing in `ssh-keyscan.c` after a full dependency build |
 
 Run one: `nix build .#checks.x86_64-linux.sshd-config --no-link --rebuild`.
+
+`nix flake check` skips checks already in the store and can print `running 1 flake checks`.
+That is not a pass of all twelve — `--rebuild` on the one you care about.
 
 ## What is in here
 
 ```
-flake.nix            outputs, the check system, nine checks
-overlay.nix          the package overlay — the real work
-modules/default.nix  services.oqs-openssh.*, wires the package into sshd and ssh
-modules/package.nix  overlay only, if you want to configure ssh yourself
-lib/algorithms.nix   the algorithm inventory, one source of truth
+flake.nix                  outputs, the check system, twelve checks
+overlay.nix                the package overlay — the real work
+modules/default.nix        services.oqs-openssh.*, wires the package into sshd and ssh
+modules/package.nix        overlay only, if you want to configure ssh yourself
+lib/default-selection.nix  which algorithms this repo ships
+lib/selection.nix          a selection in, generate.yml and the inventory out
+lib/inventory.nix          every liboqs 0.16.0 algorithm, generated from liboqs' headers
+lib/algorithms.nix         the default selection, run through lib/selection.nix
 ```
 
-The split matters: `lib/algorithms.nix` is the only place an algorithm name is written. The module derives its lists from it, and the checks read the module's output rather than repeating the names.
+The split matters: `lib/default-selection.nix` is the only place an algorithm choice is
+written. `lib/selection.nix` turns it into both the `generate.yml` the fork's generator
+consumes and the lists the module writes, so a name cannot appear on one side and not the
+other. The checks read the module's output and the built binary, not a copy of the names.
+
+See `docs/adr/0007-one-selection-drives-build-and-config.md` for why this replaced a
+hand-maintained inventory.
 
 ## Build the package on its own
 
@@ -103,6 +118,25 @@ both builds: the signature side is capped by `ssh-keyscan.c`'s key-type mask, wh
 | `classicFallback` | `true` | keep OpenSSH's own algorithms available |
 | `stockCompatibleClient` | `false` | write a client `ssh_config` stock OpenSSH 10.6p2 can parse; server side unchanged |
 | `sshfs` | `false` | add `oqs-sshfs` to `environment.systemPackages`. Plain `sshfs` uses the fork too, on any host that enables the module |
+| `algorithms` | `lib/default-selection.nix` | which algorithms the host uses. A selection, not a list of wire names: 16 KEM names and 10 signature names, each optionally with explicit composite partners. Changing it builds a different fork — see `docs/adr/0007` |
+
+A selection entry is either a bare liboqs macro (`"ml_dsa_87"`) or an attrset giving a
+signature its composite partners:
+
+```nix
+services.oqs-openssh.algorithms.sig = [
+  "ml_dsa_87"
+  "slh_dsa_pure_sha2_256f"
+  { name = "falcon_1024"; mix = [ "ecdsa_nistp521" "rsa3072" ]; }   # adds ssh-rsa3072-falcon1024
+  "mayo_5"
+  # …
+];
+```
+
+That one list decides the `generate.yml` the fork's generator consumes, the host keys sshd
+is asked to generate, and the `HostKeyAlgorithms` / `KexAlgorithms` lines. It cannot drift
+from the build, and `checks.selection-package` proves it does not. A selection needing more
+than 26 key types is refused at eval time, naming the signature that crosses the line.
 
 `classicFallback = false` replaces OpenSSH's defaults instead of prepending to them. That also drops certificate and security-key algorithms, and a client not running this fork gets `kex: host key algorithm: (no match)`.
 
@@ -141,9 +175,11 @@ Servers stay reachable by stock clients; stock clients running *on* the host do 
 
 If a host has to keep plain `ssh`, `scp`, `sftp` and `git` working without the fork, set
 `services.oqs-openssh.stockCompatibleClient = true`. The client file then holds only names
-both builds accept — `mlkem768x25519-sha256`, `mlkem768nistp256-sha256` and
-`sntrup761x25519-sha512@openssh.com` for key exchange, classic host keys — and the server
-keeps everything. Key exchange stays post-quantum in both directions; a post-quantum *user*
+both builds accept — four key exchanges (`mlkem768x25519-sha256`, `mlkem768nistp256-sha256`,
+`sntrup761x25519-sha512` and `sntrup761x25519-sha512@openssh.com`, all four in stock
+10.6p2's own `ssh -Q kex`) and classic host keys — and the server keeps everything. The
+list is computed as the intersection with the selection, so dropping `ml_kem_768` from the
+selection shrinks it. Key exchange stays post-quantum in both directions; a post-quantum *user*
 key is not offered. `kexAlgorithms = null` does not do this: the two signature lines are
 enough for stock ssh to exit 255 on their own.
 
