@@ -128,10 +128,18 @@ let
     final.callPackage (import ./scratch/all-package.nix) {
       src = oqs-openssh-unwrapped.src;
       generateYml = final.writeText "generate.yml" s.generateYml;
-      # A different pname on purpose: `nix why-depends` and the store path should say
-      # whether a system is running the fork's own build or one generated from a
-      # selection. version stays the fork's SSH_RELEASE, which is what `ssh -V` prints.
-      pname = "oqs-openssh-selected";
+      # pname and version are deliberately identical to the shipped package, and that is
+      # a packaging constraint, not an oversight. gvfs bakes -DSSH_PROGRAM into
+      # libexec/.gvfsd-sftp-wrapped at compile time, and the baked path comes out
+      # corrupted for any openssh whose store name is longer than this one: the tail is
+      # duplicated (…-10.4-2026-08_p16-08_p1) or the string is truncated into the next
+      # argv literal (…-10.4-2026-08_p1/bin/ss-oForwardX11 no). Either way the path is
+      # not in the store and gvfsd-sftp cannot exec it. Measured across 15 name shapes,
+      # with the boundary at 28 characters; see docs/adr/0008 and checks.selection-package.
+      #
+      # The selection is still distinguishable: it is a different store path, so
+      # `nix why-depends` shows a different hash from the shipped build.
+      pname = "oqs-openssh";
       version = "10.4-2026-08_p1";
     };
 
@@ -148,7 +156,13 @@ let
   # Rebinding sshfs-fuse's openssh argument fixes the plain binary at its source.
   # pkgs.sshfs is an alias of pkgs.sshfs-fuse, so the override carries through the
   # alias, and stock openssh leaves the system closure entirely.
-  sshfs-fuse = prev.sshfs-fuse.override { openssh = oqs-openssh; };
+  #
+  # A function of the package, like oqs-sshfsFor and oqs-gvfsFor below: a host that set
+  # `algorithms` has to rebind sshfs to its own fork, and it has to start from
+  # prev.sshfs-fuse. Overriding the already-overridden package stacks the substitution.
+  sshfs-fuseFor = openssh: prev.sshfs-fuse.override { inherit openssh; };
+
+  sshfs-fuse = sshfs-fuseFor oqs-openssh;
   # gvfs's sftp backend shells out to ssh the same way, and nixpkgs hardcodes the
   # path at compile time rather than on a PATH:
   #
@@ -168,7 +182,13 @@ let
   #
   # gvfs takes openssh as a top-level argument on 25.05, 26.05 and unstable, so the
   # same override works on every channel in this repo.
-  gvfs = prev.gvfs.override { openssh = oqs-openssh; };
+  # Exposed as a function of the package for the same reason as oqs-sshfsFor below: a
+  # host that set `algorithms` has to rebind gvfs to its own package, and calling
+  # .override on the already-overridden gvfs stacks two substitutions of the same
+  # @ssh_program@ patch. Start from prev.gvfs instead.
+  oqs-gvfsFor = openssh: prev.gvfs.override { inherit openssh; };
+
+  gvfs = oqs-gvfsFor oqs-openssh;
 
   # oqs-sshfs stays as the explicit name: it pins the client with -o ssh_command=
   # instead of depending on a PATH entry.
@@ -217,4 +237,9 @@ in
   # Same for gvfs: the same derivation, with its hardcoded ssh_program pointing at
   # the fork. Exporting it is what keeps stock openssh out of the system closure.
   inherit gvfs;
+
+  # The two rebinding functions, so a host with a non-default `algorithms` selection can
+  # rebind them to its own fork. They start from prev.<name>, not from the overridden
+  # gvfs/sshfs-fuse in this overlay.
+  inherit oqs-gvfsFor sshfs-fuseFor;
 }

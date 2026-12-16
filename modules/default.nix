@@ -397,5 +397,24 @@ in
     # So the wrapper is built from cfg.package, the same package services.openssh and
     # programs.ssh got.
     environment.systemPackages = lib.mkIf cfg.sshfs [ (pkgs.oqs-sshfsFor cfg.package) ];
+
+    # gvfs and plain sshfs are pinned to a *package*, not to programs.ssh, and the
+    # overlay pins them to the shipped fork. On a host that set `algorithms` that pin is
+    # wrong in a way that fails hard rather than degrading: the shipped fork validates
+    # HostKeyAlgorithms against its own compiled key types, so it reads this selection's
+    # ssh_config and exits 255 with "Bad key types" — the same failure stock OpenSSH has
+    # (ADR 0003), reached from the other direction. gvfs bakes the path at compile time
+    # and sshfs bakes it into its PATH wrapper, so neither can be redirected at runtime.
+    #
+    # Rebind both to cfg.package here, so a selection moves every ssh on the host with it.
+    # Both go through the overlay's own For-functions, starting from nixpkgs' package.
+    # Calling .override on the already-overridden gvfs stacks two substitutions of the
+    # same @ssh_program@ patch and bakes a path that is not in the store.
+    nixpkgs.overlays = [
+      (self: super: {
+        gvfs = self.oqs-gvfsFor cfg.package;
+        sshfs-fuse = self.sshfs-fuseFor cfg.package;
+      })
+    ];
   };
 }
