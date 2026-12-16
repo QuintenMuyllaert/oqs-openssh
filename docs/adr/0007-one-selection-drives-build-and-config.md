@@ -79,10 +79,10 @@ Three checks make the layer load-bearing rather than decorative:
   build. Same set, same version string.
 - **`checks.selection-package`** runs the module with a non-default selection —
   `falcon_1024` given an `rsa3072` partner — and proves the composite reaches the C: the
-  package is `oqs-openssh-selected`, `sshd_config` offers `ssh-rsa3072-falcon1024` and asks
-  for `ssh_host_rsa3072_falcon1024_key`, `ssh -Q key-sig` lists the type, `ssh-keygen -t`
-  generates it, `sshd -t` accepts a config holding all 28 keys, and the *shipped* fork does
-  not have it.
+  package is a store path distinct from the shipped one, `sshd_config` offers
+  `ssh-rsa3072-falcon1024` and asks for `ssh_host_rsa3072_falcon1024_key`, `ssh -Q key-sig`
+  lists the type, `ssh-keygen -t` generates it, `sshd -t` accepts a config holding all 28
+  keys, and the *shipped* fork does not have it.
 - **`checks.selection-ceiling`** asserts the 26-key-type guard throws.
 
 ## Consequences
@@ -92,9 +92,13 @@ Three checks make the layer load-bearing rather than decorative:
   hand-edited YAML plus a hand-edited Nix list.
 - **A changed selection changes the package.** `services.oqs-openssh.package` defaults to
   the shipped `oqs-openssh` when `algorithms` is the default selection, and to a
-  selection-built `oqs-openssh-selected` otherwise. Without this the config would name key
-  types the installed binary does not have — the freedom bug, reintroduced by the fix.
-  `checks.selection-package` asserts the package name changed.
+  selection-built package otherwise. Without this the config would name key types the
+  installed binary does not have — the freedom bug, reintroduced by the fix.
+  `checks.selection-package` asserts the store path changed.
+- **The selection-built package shares its name with the shipped one.** It used to be
+  `oqs-openssh-selected`; gvfs corrupts the ssh path it bakes for any openssh whose store
+  name is longer than `oqs-openssh-<version>`, so the name is now constrained and the two
+  builds are told apart by store path instead. See ADR 0008.
 - **Order is a selection property, and `-Q` cannot verify it.** `kex.c` sorts the KEX list
   before printing it, and `sshkey_alg_list` walks `keyimpls[]`, whose order is the order
   the `generate.yml` blocks were written in — the fork's family order (falcon, slh_dsa,

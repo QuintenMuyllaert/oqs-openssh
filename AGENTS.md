@@ -110,6 +110,10 @@ Nix 2.35.6. Flakes need `--extra-experimental-features 'nix-command flakes'` unl
 
 **`ssh-keygen -t` names and wire names differ.** `ssh-keygen -t mldsa44-ed25519` works and produces `ssh-mldsa44-ed25519@openssh.com`; `ssh-keygen -t ssh-mldsa44-ed25519` fails with `unknown key type`. The composite `ssh-ecdsa-nistp256-mldsa-44` needs the `ssh-` prefix for both. `lib/algorithms.nix` records both fields per key.
 
+**The fork's package name length is load-bearing.** gvfs bakes `-DSSH_PROGRAM` into `libexec/.gvfsd-sftp-wrapped` at compile time, and the baked path comes out corrupted for any openssh whose store name is longer than `oqs-openssh-10.4-2026-08_p1`: the tail is duplicated (`…-10.4-2026-08_p16-08_p1`) or the string is truncated into the next argv literal (`…-10.4-2026-08_p1/bin/ss-oForwardX11 no`). Either way the path is not in the store and gvfsd-sftp cannot exec it. `replaceVars`, the patched `meson.build` and `build.ninja` are all correct — the mangling is in the linked binary's merged `.rodata` pool, and no gcc or ld flag disables it. That is why `oqs-openssh-with-selection` uses `pname = "oqs-openssh"` and the shipped version, and why `checks.selection-package` tells the two builds apart by store path instead of by name. See `docs/adr/0008`. Renaming the fork is a correctness change; run `checks.selection-package` after doing it.
+
+**Override a rebound consumer from `prev`, not from the already-overridden package.** The module used to write `super.gvfs.override { openssh = cfg.package; }` on top of an overlay that had already overridden `gvfs`, stacking two substitutions of the same `@ssh_program@` patch. `overlay.nix` exports `oqs-gvfsFor` and `sshfs-fuseFor`, both built from `prev.<name>`; the module calls those.
+
 ## Bumping the OpenSSH fork
 
 In `overlay.nix`: `rev`, `sha256`, and `version`. `version` must match `SSH_RELEASE` in the fork's `version.h` — that string is what `ssh -V` prints. Then `nix flake check`. nixpkgs' patch list applies to the pinned rev with offsets; if a bump breaks a patch the build fails in the patch phase and names it.
